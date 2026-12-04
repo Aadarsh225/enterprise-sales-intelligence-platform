@@ -332,3 +332,1113 @@ No FastAPI implementation will begin until the database design is sufficiently d
 **COMPLETED**
 
 The project foundation has been successfully established.
+
+# Day 2 — Database Engineering
+
+**Date:** 2026-12-02  
+**Project:** Cloud-Based Enterprise Sales Intelligence Platform  
+**Company:** NexaSales  
+**Phase:** Database Engineering
+
+---
+
+## 1. Objective
+
+The objective of Day 2 was to design the complete relational database architecture for the NexaSales Enterprise Sales Intelligence Platform.
+
+The focus was on understanding the business requirements and converting them into a normalized PostgreSQL database design with:
+
+- Entities
+- Attributes
+- Primary keys
+- Foreign keys
+- Relationships
+- Constraints
+- Indexing strategy
+- Normalization
+- Data integrity
+- Historical data handling
+- RBAC/security structure
+- Auditability
+
+No backend API, frontend, cloud deployment, Docker, Power BI, or machine learning implementation was started on Day 2.
+
+---
+
+## 2. Work Completed
+
+### 2.1 Identified Database Entities
+
+The complete database model was defined with **19 tables**.
+
+### Identity & Security
+1. `users`
+2. `roles`
+3. `permissions`
+4. `user_roles`
+5. `role_permissions`
+
+### Customers
+6. `customers`
+7. `customer_addresses`
+
+### Products
+8. `categories`
+9. `suppliers`
+10. `products`
+
+### Sales
+11. `orders`
+12. `order_items`
+13. `payments`
+
+### Inventory
+14. `inventory`
+15. `inventory_transactions`
+
+### Organization
+16. `departments`
+17. `employees`
+18. `sales_targets`
+
+### Auditing
+19. `audit_logs`
+
+---
+
+## 3. Identity and Security Design
+
+A production-style Role-Based Access Control (RBAC) model was designed.
+
+The relationship is:
+
+```text
+users
+   ↓
+user_roles
+   ↓
+roles
+   ↓
+role_permissions
+   ↓
+permissions
+```
+
+The four initial application roles are:
+
+- ADMIN
+- MANAGER
+- SALES
+- ANALYST
+
+Users are not directly assigned permissions.
+
+Instead:
+
+- A user receives one or more roles.
+- A role receives one or more permissions.
+- The user inherits the permissions through the assigned roles.
+
+This provides a flexible and scalable authorization structure.
+
+---
+
+## 4. User Management
+
+The `users` table was designed to store application users.
+
+Important design decisions:
+
+- UUID is used as the technical primary key.
+- Email is unique and acts as the login identifier.
+- Passwords are never stored directly.
+- Only password hashes are stored.
+- Users can be deactivated using `is_active`.
+- Roles are handled separately through `user_roles`.
+
+---
+
+## 5. Role Management
+
+The `roles` table stores application roles.
+
+Initial roles:
+
+```text
+ADMIN
+MANAGER
+SALES
+ANALYST
+```
+
+Roles have:
+
+- Unique names
+- Descriptions
+- Active/inactive status
+- Creation timestamp
+- Update timestamp
+
+Permissions are intentionally separated from roles through the `role_permissions` table.
+
+---
+
+## 6. Permission Management
+
+The `permissions` table represents individual system capabilities.
+
+The permission naming convention is:
+
+```text
+resource:action
+```
+
+Examples:
+
+```text
+customer:create
+customer:read
+customer:update
+customer:delete
+
+order:create
+order:read
+order:update
+order:delete
+
+inventory:update
+```
+
+This allows permissions to be managed independently from roles.
+
+---
+
+## 7. Many-to-Many Relationships
+
+Two important junction tables were identified.
+
+### `user_roles`
+
+Connects:
+
+```text
+users ↔ roles
+```
+
+A user can have multiple roles, and a role can belong to multiple users.
+
+A composite primary key is used:
+
+```text
+(user_id, role_id)
+```
+
+### `role_permissions`
+
+Connects:
+
+```text
+roles ↔ permissions
+```
+
+A role can have multiple permissions, and a permission can be assigned to multiple roles.
+
+A composite primary key is used:
+
+```text
+(role_id, permission_id)
+```
+
+No unnecessary surrogate IDs are required for these pure junction tables.
+
+---
+
+## 8. Customer Database Design
+
+Two tables were created for customer management:
+
+```text
+customers
+customer_addresses
+```
+
+### `customers`
+
+Stores customer identity and business information.
+
+Important design decisions:
+
+- UUID technical identifier
+- Human-readable `customer_code`
+- Support for individual and business customers
+- Optional company name
+- Customer contact information
+- Active/inactive status
+- Separate address management
+
+### `customer_addresses`
+
+Stores multiple addresses for each customer.
+
+A customer can have:
+
+```text
+HOME
+OFFICE
+BILLING
+SHIPPING
+OTHER
+```
+
+The address is separated from the customer table to avoid repeating address information.
+
+Relationship:
+
+```text
+customers 1 ───── N customer_addresses
+```
+
+---
+
+## 9. Product and Catalog Design
+
+The product domain was designed with three main entities:
+
+```text
+categories
+suppliers
+products
+```
+
+### `categories`
+
+Stores product categories.
+
+### `suppliers`
+
+Stores supplier information.
+
+### `products`
+
+Stores product information including:
+
+- Product code
+- SKU
+- Product name
+- Description
+- Category
+- Supplier
+- Unit price
+- Cost price
+- Active status
+
+Relationships:
+
+```text
+categories 1 ───── N products
+
+suppliers 1 ───── N products
+```
+
+This avoids duplicating category and supplier information in every product record.
+
+---
+
+## 10. Sales Database Design
+
+The sales system contains:
+
+```text
+orders
+order_items
+payments
+```
+
+### `orders`
+
+Represents a customer order.
+
+It stores:
+
+- Order number
+- Customer
+- Order date
+- Order status
+- Shipping address snapshot
+- Billing address snapshot
+- Subtotal
+- Discount
+- Tax
+- Total amount
+
+The shipping and billing address stored with an order are treated as historical snapshots.
+
+This is intentional because a customer may change their address after placing an order.
+
+---
+
+## 11. Order Items
+
+The `order_items` table represents the products contained within an order.
+
+Relationship:
+
+```text
+orders 1 ───── N order_items
+```
+
+Important fields include:
+
+- Order
+- Product
+- Quantity
+- Unit price
+- Discount
+- Line total
+
+The unit price is stored on the order item rather than relying only on the current product price.
+
+This preserves the historical price used when the order was created.
+
+---
+
+## 12. Payment Design
+
+The `payments` table stores payment transactions related to orders.
+
+Relationship:
+
+```text
+orders 1 ───── N payments
+```
+
+Multiple payment records are allowed because an order may have:
+
+- One payment
+- Multiple partial payments
+- Different payment attempts
+- Refund or payment-related history
+
+Payment status and payment method are stored separately from the order itself.
+
+---
+
+## 13. Inventory Design
+
+Inventory was divided into:
+
+```text
+inventory
+inventory_transactions
+```
+
+### `inventory`
+
+Represents the current inventory state of a product at a location.
+
+It stores values such as:
+
+- Product
+- Location
+- Quantity on hand
+- Quantity reserved
+- Reorder level
+
+A unique combination of:
+
+```text
+(product_id, location_code)
+```
+
+identifies inventory for a product at a specific location.
+
+---
+
+## 14. Inventory Transaction Ledger
+
+The `inventory_transactions` table records inventory movements.
+
+Examples include:
+
+```text
+PURCHASE
+SALE
+RETURN
+ADJUSTMENT
+TRANSFER
+```
+
+Each transaction records:
+
+- Product
+- Location
+- Transaction type
+- Quantity
+- Reference information
+- Notes
+- User who created the transaction
+- Creation timestamp
+
+Inventory transactions are treated as an important historical ledger.
+
+The transaction quantity is stored as a positive quantity, while the transaction type determines whether inventory increases or decreases.
+
+---
+
+## 15. Organization Design
+
+The organization structure contains:
+
+```text
+departments
+employees
+sales_targets
+```
+
+### `departments`
+
+Stores organizational departments.
+
+### `employees`
+
+Stores employee information and can optionally be linked to an application user.
+
+Relationship:
+
+```text
+departments 1 ───── N employees
+```
+
+### `sales_targets`
+
+Stores sales targets assigned either to:
+
+- An employee
+- A department
+
+The design ensures that a target belongs to exactly one target owner.
+
+This supports future sales-performance analytics.
+
+---
+
+## 16. Audit Logging
+
+The `audit_logs` table was designed to provide application-level auditing.
+
+The audit system can record:
+
+- User
+- Action
+- Resource type
+- Resource ID
+- Previous values
+- New values
+- IP address
+- User agent
+- Timestamp
+
+JSON/JSONB-style storage for old and new values allows flexible auditing without creating separate audit tables for every business entity.
+
+Audit logs should be treated as historical records and should not normally be modified after creation.
+
+---
+
+## 17. Primary Key Strategy
+
+UUIDs were selected as the primary key strategy for the major entities.
+
+Reasons:
+
+- Globally unique identifiers
+- Suitable for distributed/cloud systems
+- Avoid predictable sequential IDs
+- Useful for future integrations
+- Good fit for enterprise applications
+
+Junction tables use composite primary keys where appropriate.
+
+Example:
+
+```text
+user_roles
+PRIMARY KEY (user_id, role_id)
+```
+
+and:
+
+```text
+role_permissions
+PRIMARY KEY (role_id, permission_id)
+```
+
+---
+
+## 18. Foreign Key Strategy
+
+Foreign keys are used to maintain relationships between entities.
+
+Examples:
+
+```text
+customer_addresses.customer_id
+    → customers.id
+
+orders.customer_id
+    → customers.id
+
+order_items.order_id
+    → orders.id
+
+order_items.product_id
+    → products.id
+
+products.category_id
+    → categories.id
+
+products.supplier_id
+    → suppliers.id
+```
+
+Foreign keys are an important part of maintaining database integrity.
+
+---
+
+## 19. Constraint Strategy
+
+The database design includes constraints for:
+
+- Primary keys
+- Foreign keys
+- Unique business identifiers
+- Required fields
+- Non-negative monetary values
+- Valid quantities
+- Valid relationships
+- Active/inactive states
+
+Examples:
+
+```text
+email must be unique
+customer_code must be unique
+product SKU must be unique
+order_number must be unique
+payment_reference must be unique
+```
+
+Financial values should not be allowed to become negative unless explicitly required by a future business rule.
+
+---
+
+## 20. Indexing Strategy
+
+Indexes will be added to frequently queried columns.
+
+Potential indexed fields include:
+
+```text
+users.email
+
+customers.customer_code
+customers.email
+
+products.product_code
+products.sku
+
+orders.order_number
+orders.customer_id
+orders.order_date
+
+order_items.order_id
+order_items.product_id
+
+payments.order_id
+
+inventory.product_id
+inventory.location_code
+
+inventory_transactions.product_id
+inventory_transactions.created_at
+
+employees.employee_code
+employees.department_id
+```
+
+Indexes will be implemented during the PostgreSQL implementation phase.
+
+Indexes should be created based on expected query patterns rather than indexing every column.
+
+---
+
+## 21. Normalization
+
+The database design follows relational normalization principles, primarily targeting **Third Normal Form (3NF)**.
+
+The design avoids unnecessary duplication by separating:
+
+- Customers from addresses
+- Products from categories
+- Products from suppliers
+- Orders from order items
+- Roles from permissions
+- Users from roles
+- Employees from departments
+- Current inventory from inventory transactions
+
+Some intentional historical snapshots are maintained where required.
+
+Examples:
+
+```text
+orders.shipping_address
+orders.billing_address
+order_items.unit_price
+```
+
+These are intentional because historical transaction data must remain accurate even if the underlying customer or product information changes later.
+
+---
+
+## 22. Historical Data Strategy
+
+Historical business information should not be destroyed simply because the current information changes.
+
+Examples:
+
+- Customer addresses may change.
+- Product prices may change.
+- Product information may change.
+- Employee status may change.
+- User accounts may be deactivated.
+
+Therefore, the design uses:
+
+- Historical transaction records
+- Address snapshots
+- Order-item price snapshots
+- Active/inactive flags
+- Audit logs
+- Inventory transaction history
+
+---
+
+## 23. Timestamp Strategy
+
+The production database will use UTC timestamps.
+
+PostgreSQL `TIMESTAMPTZ` is preferred for timestamp fields.
+
+Common fields include:
+
+```text
+created_at
+updated_at
+```
+
+Some immutable transaction tables may only require:
+
+```text
+created_at
+```
+
+For example, an inventory transaction should generally behave like an append-only historical record.
+
+---
+
+## 24. Soft Deactivation Strategy
+
+Important business entities should generally not be physically deleted when historical records depend on them.
+
+Instead, entities such as:
+
+```text
+users
+roles
+products
+customers
+suppliers
+employees
+departments
+```
+
+can use:
+
+```text
+is_active
+```
+
+This allows the platform to preserve historical information while preventing inactive records from being used for new operations.
+
+---
+
+## 25. Inventory Integrity
+
+Inventory must maintain consistency between:
+
+```text
+inventory
+```
+
+and:
+
+```text
+inventory_transactions
+```
+
+The current inventory quantity represents the current state.
+
+The transaction table represents the historical movements that produced that state.
+
+Important rules include:
+
+```text
+quantity_on_hand >= 0
+quantity_reserved >= 0
+quantity_reserved <= quantity_on_hand
+transaction quantity > 0
+```
+
+The exact inventory update logic will be implemented later in the backend service layer and database transaction logic.
+
+---
+
+## 26. Order and Payment Integrity
+
+Orders, order items, and payments must be handled using database transactions.
+
+For example, creating an order may involve:
+
+```text
+1. Create order
+2. Create order items
+3. Validate inventory
+4. Reserve/reduce inventory
+5. Record payment
+6. Commit transaction
+```
+
+If an important step fails, the transaction should roll back where appropriate.
+
+This prevents partially completed business operations.
+
+---
+
+## 27. Audit Strategy
+
+Important security and business operations should eventually generate audit records.
+
+Examples:
+
+```text
+USER_LOGIN
+USER_CREATED
+USER_DEACTIVATED
+
+CUSTOMER_CREATED
+CUSTOMER_UPDATED
+
+ORDER_CREATED
+ORDER_UPDATED
+ORDER_CANCELLED
+
+PAYMENT_CREATED
+
+INVENTORY_ADJUSTED
+
+PRODUCT_CREATED
+PRODUCT_UPDATED
+```
+
+The exact event naming convention will be finalized during backend implementation.
+
+---
+
+## 28. Entity Relationship Model
+
+The high-level relationship model is:
+
+```text
+Users
+  │
+  └── User Roles ── Roles ── Role Permissions ── Permissions
+
+Customers
+  │
+  ├── Customer Addresses
+  │
+  └── Orders
+        │
+        ├── Order Items ── Products
+        │                    │
+        │                    ├── Categories
+        │                    └── Suppliers
+        │
+        └── Payments
+
+Products
+  │
+  ├── Inventory
+  │
+  └── Inventory Transactions
+
+Departments
+  │
+  └── Employees
+        │
+        └── Sales Targets
+
+Departments
+  └── Sales Targets
+
+Users
+  ├── Employees
+  └── Audit Logs
+```
+
+---
+
+## 29. Complete Relationship Summary
+
+| Parent | Child | Relationship |
+|---|---|---|
+| users | user_roles | 1:N |
+| roles | user_roles | 1:N |
+| roles | role_permissions | 1:N |
+| permissions | role_permissions | 1:N |
+| customers | customer_addresses | 1:N |
+| customers | orders | 1:N |
+| categories | products | 1:N |
+| suppliers | products | 1:N |
+| orders | order_items | 1:N |
+| products | order_items | 1:N |
+| orders | payments | 1:N |
+| products | inventory | 1:N |
+| products | inventory_transactions | 1:N |
+| departments | employees | 1:N |
+| employees | sales_targets | 1:N |
+| departments | sales_targets | 1:N |
+| users | employees | 1:0..1 |
+| users | audit_logs | 1:N |
+
+---
+
+## 30. Database Design Principles
+
+The following principles were established:
+
+1. Use UUIDs for technical identifiers.
+2. Use foreign keys to maintain referential integrity.
+3. Use unique constraints for business identifiers.
+4. Avoid storing passwords in plain text.
+5. Separate authentication from authorization.
+6. Use RBAC instead of hard-coded role checks.
+7. Normalize transactional data.
+8. Preserve historical business information.
+9. Use audit logs for important actions.
+10. Use soft deactivation where historical records must be preserved.
+11. Use database transactions for multi-step business operations.
+12. Keep inventory movements as historical transactions.
+13. Store financial values using PostgreSQL numeric/decimal types rather than floating-point types.
+14. Use UTC timestamps.
+15. Add indexes based on query patterns.
+16. Keep business rules enforceable at the appropriate database or application layer.
+
+---
+
+## 31. Technologies Planned for Database Implementation
+
+The database implementation will use:
+
+- PostgreSQL
+- SQLAlchemy
+- Alembic
+- Python
+- FastAPI integration
+- Docker later in the project
+- Azure Database for PostgreSQL during cloud deployment
+
+---
+
+## 32. Documentation Created
+
+The following database documentation was prepared:
+
+```text
+docs/database-design.md
+```
+
+This document contains the complete logical database design for the NexaSales platform.
+
+---
+
+## 33. Problems and Design Challenges
+
+### Challenge 1: Designing RBAC correctly
+
+Initially, users, roles, and permissions were identified.
+
+During the design process, it became clear that a production RBAC system requires two junction tables:
+
+```text
+user_roles
+role_permissions
+```
+
+This resulted in a more flexible many-to-many authorization model.
+
+### Challenge 2: Preserving historical information
+
+Customer addresses and product prices can change over time.
+
+The solution was to preserve historical transaction information through:
+
+- Order address snapshots
+- Order-item price snapshots
+- Inventory transaction history
+- Audit logs
+
+### Challenge 3: Inventory consistency
+
+Current inventory and historical inventory movements serve different purposes.
+
+The solution was to separate:
+
+```text
+inventory
+```
+
+from:
+
+```text
+inventory_transactions
+```
+
+---
+
+## 34. Key Concepts Learned
+
+During Day 2, the following database concepts were studied:
+
+- Relational database design
+- Entities
+- Attributes
+- Primary keys
+- Foreign keys
+- Composite primary keys
+- One-to-many relationships
+- Many-to-many relationships
+- Junction tables
+- Referential integrity
+- Unique constraints
+- Check constraints
+- Indexes
+- Normalization
+- Third Normal Form
+- Soft deletion/deactivation
+- Historical data preservation
+- Transactional integrity
+- Audit logging
+- RBAC database modeling
+- Inventory ledger design
+- Financial data types
+
+---
+
+## 35. Decisions Made
+
+The major Day 2 architectural decisions were:
+
+```text
+Database:
+PostgreSQL
+
+Primary key:
+UUID
+
+Authorization:
+RBAC
+
+RBAC junction tables:
+user_roles
+role_permissions
+
+Normalization:
+3NF-oriented relational design
+
+Financial values:
+NUMERIC / DECIMAL
+
+Timestamps:
+UTC / TIMESTAMPTZ
+
+Historical records:
+Preserved
+
+Business entity deletion:
+Prefer deactivation over physical deletion
+
+Inventory:
+Current state + transaction ledger
+
+Audit:
+Dedicated audit_logs table
+```
+
+---
+
+## 36. Deliverables
+
+Day 2 deliverables:
+
+- [x] Complete database entity identification
+- [x] 19-table database model
+- [x] Identity and security model
+- [x] RBAC model
+- [x] Customer model
+- [x] Product model
+- [x] Sales model
+- [x] Inventory model
+- [x] Organization model
+- [x] Audit model
+- [x] Primary key strategy
+- [x] Foreign key strategy
+- [x] Constraint strategy
+- [x] Index strategy
+- [x] Normalization strategy
+- [x] Historical data strategy
+- [x] Relationship model
+- [x] Database design documentation
+
+---
+
+## 37. Day 2 Status
+
+**Status: COMPLETED**
+
+The logical database architecture is complete and ready to move into implementation.
+
+No additional database design work is required before beginning the implementation phase unless a new business requirement is discovered.
+
+---
+
+# Next Step — Day 3
+
+Day 3 will begin the actual database implementation.
+
+Planned activities:
+
+1. Install/verify PostgreSQL
+2. Create the development database
+3. Configure the project database connection
+4. Set up SQLAlchemy
+5. Set up Alembic
+6. Create the initial database models
+7. Generate the first migration
+8. Apply the migration
+9. Verify the database tables
+10. Test the database connection
+11. Commit the implementation to Git
+
+**Day 2 ends here.**
+**Day 3 begins with actual database implementation.**
