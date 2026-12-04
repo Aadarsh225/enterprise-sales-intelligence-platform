@@ -1442,3 +1442,49 @@ Planned activities:
 
 **Day 2 ends here.**
 **Day 3 begins with actual database implementation.**
+
+
+## Day 3 — PostgreSQL Database Setup
+
+**Date:** 2026-12-04  
+**Status:** Completed (Initial Setup)
+
+### Objective
+Set up PostgreSQL and prepare the database structure for NexaSales.
+
+### Work Completed
+- Installed and verified PostgreSQL 18.4.
+- Connected PostgreSQL to VS Code.
+- Created the `nexasales_db` database.
+- Verified the database connection and `public` schema.
+- Created the database folder structure inside the project.
+- Organized 19 SQL files into 7 business-domain folders.
+- Started the initial `users` table implementation.
+
+### Technologies Used
+- PostgreSQL 18.4
+- VS Code
+- PostgreSQL VS Code Extension
+- SQL
+- Git and GitHub
+
+### Key Concepts Learned
+- PostgreSQL database connections.
+- Database and schema management.
+- SQL file organization.
+- Executing SQL queries through VS Code.
+
+### Pending Work
+- Resolve the `users` table creation issue.
+- Implement and verify all 19 database tables.
+- Configure SQLAlchemy and Alembic.
+
+### Deliverables
+- [x] PostgreSQL installed and verified.
+- [x] VS Code database connection established.
+- [x] `nexasales_db` created.
+- [x] Database SQL folder structure created.
+- [x] 19 SQL files created.
+- [ ] All database tables implemented.
+
+**Next Step:** Day 4 — Frontend Development using Next.js, React and TypeScript.
