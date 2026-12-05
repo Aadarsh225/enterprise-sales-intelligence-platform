@@ -1,0 +1,70 @@
+
+"use client";
+
+import {
+  LayoutDashboard,
+  Users,
+  Package,
+  ShoppingCart,
+  ChartNoAxesCombined,
+  Settings,
+} from "lucide-react";
+
+const navigation = [
+  { name: "Dashboard", icon: LayoutDashboard },
+  { name: "Customers", icon: Users },
+  { name: "Products", icon: Package },
+  { name: "Orders", icon: ShoppingCart },
+  { name: "Analytics", icon: ChartNoAxesCombined },
+];
+
+export default function Sidebar() {
+  return (
+    <aside className="w-[276px] min-h-screen bg-slate-950 text-white flex flex-col">
+      <div className="px-6 py-7 border-b border-slate-800">
+        <h1 className="text-2xl font-bold">
+          Nexa<span className="text-blue-500">Sales</span>
+        </h1>
+        <p className="text-xs text-slate-400 mt-1">
+          Enterprise Intelligence
+        </p>
+      </div>
+
+      <nav className="flex-1 px-4 py-6">
+        <p className="text-xs font-semibold text-slate-500 mb-4 px-3">
+          WORKSPACE
+        </p>
+
+        <div className="space-y-2">
+          {navigation.map((item) => {
+            const Icon = item.icon;
+            const active = item.name === "Dashboard";
+
+            return (
+              <div
+                key={item.name}
+                className={`flex items-center gap-3 px-3 py-3 rounded-lg ${
+                  active
+                    ? "bg-blue-600 text-white"
+                    : "text-slate-400 hover:bg-slate-800"
+                }`}
+              >
+                <Icon size={19} />
+                <span className="text-sm font-medium">{item.name}</span>
+              </div>
+            );
+          })}
+        </div>
+
+        <p className="text-xs font-semibold text-slate-500 mt-10 mb-4 px-3">
+          PREFERENCES
+        </p>
+
+        <div className="flex items-center gap-3 px-3 py-3 text-slate-400">
+          <Settings size={19} />
+          <span className="text-sm font-medium">Settings</span>
+        </div>
+      </nav>
+    </aside>
+  );
+}
