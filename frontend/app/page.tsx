@@ -47,13 +47,13 @@ const stats = [
 
 export default function DashboardPage() {
   return (
-    <div className="min-h-screen bg-slate-50 flex">
+    <div className="min-h-screen w-full overflow-x-hidden bg-slate-50 flex">
       <Sidebar />
 
       <main className="flex-1 min-w-0">
         <Header />
 
-        <div className="p-8 space-y-8">
+        <div className="p-4 sm:p-6 lg:p-8 space-y-8">
           <section>
             <h2 className="text-2xl font-bold text-slate-900">
               Business Overview
@@ -63,17 +63,17 @@ export default function DashboardPage() {
             </p>
           </section>
 
-          <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
+          <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-6">
             {stats.map((stat) => (
               <StatCard key={stat.title} {...stat} />
             ))}
           </section>
 
-          <section>
+          <section className="w-full min-w-0">
             <RevenueChart />
           </section>
 
-          <section>
+          <section className="w-full min-w-0">
             <RecentOrders />
           </section>
         </div>

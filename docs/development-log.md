@@ -1488,3 +1488,54 @@ Set up PostgreSQL and prepare the database structure for NexaSales.
 - [ ] All database tables implemented.
 
 **Next Step:** Day 4 — Frontend Development using Next.js, React and TypeScript.
+
+
+# Day 4 – Frontend Development
+
+## Objective
+Build the NexaSales frontend dashboard using Next.js, React, TypeScript and Tailwind CSS.
+
+## Work Completed
+- Initialized Next.js frontend.
+- Installed Lucide React and Recharts.
+- Built the NexaSales dashboard.
+- Created reusable Sidebar and Header components.
+- Created StatCard, RevenueChart and RecentOrders components.
+- Integrated components into page.tsx.
+- Implemented responsive layouts.
+- Added mobile hamburger navigation.
+- Tested mobile, tablet and desktop screen sizes.
+
+## Technologies Used
+- Next.js
+- React
+- TypeScript
+- Tailwind CSS
+- Lucide React
+- Recharts
+
+## Concepts Learned
+- Component-based architecture
+- React props and state
+- TypeScript interfaces
+- Responsive design
+- Tailwind CSS breakpoints
+- Conditional rendering
+- Mobile navigation
+
+## Challenges
+- Resolved a hydration warning caused by browser extensions.
+- Organized the dashboard into reusable components.
+- Adapted the interface for different screen sizes.
+
+## Deliverables
+- Functional NexaSales dashboard UI.
+- Five reusable dashboard components.
+- Responsive navigation.
+- Mobile, tablet and desktop layouts.
+
+## Next Steps
+- Complete frontend documentation.
+- Begin backend development with FastAPI.
+- Connect the frontend to backend APIs.
+- Implement authentication and authorization.

@@ -20,7 +20,7 @@ const navigation = [
 
 export default function Sidebar() {
   return (
-    <aside className="w-[276px] min-h-screen bg-slate-950 text-white flex flex-col">
+    <aside className="hidden md:flex md:w-[276px] shrink-0 min-h-screen bg-slate-950 text-white flex-col">
       <div className="px-6 py-7 border-b border-slate-800">
         <h1 className="text-2xl font-bold">
           Nexa<span className="text-blue-500">Sales</span>
