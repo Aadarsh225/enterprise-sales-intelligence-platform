@@ -1539,3 +1539,50 @@ Build the NexaSales frontend dashboard using Next.js, React, TypeScript and Tail
 - Begin backend development with FastAPI.
 - Connect the frontend to backend APIs.
 - Implement authentication and authorization.
+
+
+## Day 5 – Backend Development: FastAPI Foundation
+
+**Objective:** Set up the Python backend environment and create the initial NexaSales REST API.
+
+### Work Completed
+- Verified Python 3.13.9 and pip 25.2.
+- Created and activated a Python virtual environment.
+- Installed FastAPI, Uvicorn, SQLAlchemy, Psycopg, Pydantic, Alembic, and supporting packages.
+- Created the backend folder structure.
+- Generated `requirements.txt`.
+- Created the initial FastAPI application in `app/main.py`.
+- Implemented the root (`GET /`) endpoint.
+- Implemented the health check (`GET /health`) endpoint.
+- Started the application using Uvicorn.
+- Opened the automatically generated Swagger documentation at `/docs`.
+
+### Technologies Used
+- Python
+- FastAPI
+- Uvicorn
+- SQLAlchemy
+- PostgreSQL Psycopg driver
+- Pydantic
+- Alembic
+
+### Concepts Learned
+- Python virtual environments
+- Dependency management
+- REST API fundamentals
+- FastAPI application structure
+- HTTP GET endpoints
+- API documentation with Swagger UI
+- Running a development server with Uvicorn
+
+### Pending Work
+- Confirm successful responses from both endpoints.
+- Connect FastAPI to PostgreSQL.
+- Implement database models and migrations.
+
+### Outcome
+The initial NexaSales backend foundation has been created and the Swagger UI is accessible.
+
+### Next Steps
+Begin PostgreSQL integration using SQLAlchemy and configure the database connection.
+
