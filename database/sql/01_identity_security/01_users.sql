@@ -1,11 +1,10 @@
-
 -- ============================================
--- NexaSales Enterprise Sales Intelligence
+-- NexaSales
 -- Table: users
--- Purpose: Store application user information
+-- Schema: public
 -- ============================================
 
-CREATE TABLE users (
+CREATE TABLE public.users (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 
     email VARCHAR(255) NOT NULL UNIQUE,
@@ -23,10 +22,6 @@ CREATE TABLE users (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- Index for faster email lookup
-CREATE INDEX idx_users_email
-ON users(email);
-
--- Index for filtering active users
+-- Index for active user filtering
 CREATE INDEX idx_users_is_active
-ON users(is_active);
+ON public.users(is_active);
