@@ -1610,3 +1610,40 @@ Begin PostgreSQL integration using SQLAlchemy and configure the database connect
 
 **Status:** Day 6 technical implementation completed.
 
+
+## Day 7 – Core Business APIs and Request Validation
+
+**Objective:** Develop REST API endpoints for core business entities and verify request validation.
+
+### Completed Tasks
+- Reviewed REST API fundamentals: GET, POST, PUT, PATCH, and DELETE.
+- Created Customer API structure and Pydantic schemas.
+- Implemented Customer CRUD endpoints.
+- Created Product API structure and Pydantic schemas.
+- Implemented Product CRUD endpoints.
+- Created Order and Order Item schemas.
+- Implemented Order CRUD endpoints.
+- Registered Customer, Product, and Order routers in the main API router.
+- Verified API endpoints through Swagger UI.
+- Tested request validation using valid and invalid payloads.
+- Confirmed invalid Product data returns HTTP 422.
+- Confirmed valid Product creation returns HTTP 201.
+
+### Technical Concepts Practiced
+- FastAPI APIRouter
+- Pydantic request schemas
+- Request validation and field constraints
+- CRUD operations
+- HTTP status codes
+- REST API organization
+- Swagger UI testing
+
+### Current Implementation Notes
+- Customer, Product, and Order data currently use temporary in-memory storage.
+- PostgreSQL database integration is still pending.
+- Data is not persistent across application restarts.
+
+### Outcome
+Successfully implemented and tested the core Customer, Product, and Order API endpoints. Verified that request validation rejects invalid input and accepts valid product data.
+
+**Status:** Day 7 core API development and validation completed.
