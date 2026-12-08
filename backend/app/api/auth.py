@@ -1,12 +1,13 @@
 
 from fastapi import APIRouter, HTTPException, status
 
-from app.schemas.user import UserRegister
-from app.schemas.common import APIResponse
-from app.core.security import hash_password
-
 from app.schemas.user import UserRegister, UserLogin
-from app.core.security import hash_password, verify_password
+from app.schemas.common import APIResponse
+from app.core.security import (
+    hash_password,
+    verify_password,
+    create_access_token,
+)
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -15,13 +16,16 @@ users: dict[int, dict] = {}
 next_user_id = 1
 
 
-@router.post("/register", response_model=APIResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    response_model=APIResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 def register_user(user: UserRegister):
     global next_user_id
 
-    # Check whether the email is already registered
     if any(
-        existing_user["email"] == user.email
+        existing_user["email"] == str(user.email)
         for existing_user in users.values()
     ):
         raise HTTPException(
@@ -29,7 +33,6 @@ def register_user(user: UserRegister):
             detail="Email is already registered",
         )
 
-    # Hash the password before storing it
     hashed_password = hash_password(user.password)
 
     new_user = {
@@ -44,7 +47,6 @@ def register_user(user: UserRegister):
     users[next_user_id] = new_user
     next_user_id += 1
 
-    # Never return the password or password hash
     response_data = {
         "id": new_user["id"],
         "first_name": new_user["first_name"],
@@ -58,45 +60,56 @@ def register_user(user: UserRegister):
         data=response_data,
     )
 
+
 @router.post("/login", response_model=APIResponse)
 def login_user(user: UserLogin):
-    # Find user by email
     existing_user = next(
-        (u for u in users.values() if u["email"] == str(user.email)),
-        None
+        (
+            u for u in users.values()
+            if u["email"] == str(user.email)
+        ),
+        None,
     )
 
-    # Check whether user exists
     if not existing_user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password"
+            detail="Invalid email or password",
         )
 
-    # Verify password
     if not verify_password(
         user.password,
-        existing_user["password_hash"]
+        existing_user["password_hash"],
     ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password"
+            detail="Invalid email or password",
         )
 
-    # Check account status
     if not existing_user["is_active"]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="User account is inactive"
+            detail="User account is inactive",
         )
+
+    access_token = create_access_token(
+        data={
+            "sub": str(existing_user["id"]),
+            "email": existing_user["email"],
+        }
+    )
 
     return APIResponse(
         message="Login successful",
         data={
-            "id": existing_user["id"],
-            "first_name": existing_user["first_name"],
-            "last_name": existing_user["last_name"],
-            "email": existing_user["email"],
-            "is_active": existing_user["is_active"]
-        }
+            "access_token": access_token,
+            "token_type": "bearer",
+            "user": {
+                "id": existing_user["id"],
+                "first_name": existing_user["first_name"],
+                "last_name": existing_user["last_name"],
+                "email": existing_user["email"],
+                "is_active": existing_user["is_active"],
+            },
+        },
     )
