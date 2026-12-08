@@ -25,3 +25,7 @@ def require_role(*allowed_roles: str):
         return current_user
 
     return role_checker
+
+def check_user_role(user_id: int, allowed_roles: list[str]) -> bool:
+    user_roles = USER_ROLES.get(user_id, [])
+    return any(role in user_roles for role in allowed_roles)
