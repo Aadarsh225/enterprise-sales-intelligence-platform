@@ -5,6 +5,9 @@ from app.schemas.user import UserRegister
 from app.schemas.common import APIResponse
 from app.core.security import hash_password
 
+from app.schemas.user import UserRegister, UserLogin
+from app.core.security import hash_password, verify_password
+
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 # Temporary in-memory user storage
@@ -53,4 +56,47 @@ def register_user(user: UserRegister):
     return APIResponse(
         message="User registered successfully",
         data=response_data,
+    )
+
+@router.post("/login", response_model=APIResponse)
+def login_user(user: UserLogin):
+    # Find user by email
+    existing_user = next(
+        (u for u in users.values() if u["email"] == str(user.email)),
+        None
+    )
+
+    # Check whether user exists
+    if not existing_user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password"
+        )
+
+    # Verify password
+    if not verify_password(
+        user.password,
+        existing_user["password_hash"]
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password"
+        )
+
+    # Check account status
+    if not existing_user["is_active"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User account is inactive"
+        )
+
+    return APIResponse(
+        message="Login successful",
+        data={
+            "id": existing_user["id"],
+            "first_name": existing_user["first_name"],
+            "last_name": existing_user["last_name"],
+            "email": existing_user["email"],
+            "is_active": existing_user["is_active"]
+        }
     )
