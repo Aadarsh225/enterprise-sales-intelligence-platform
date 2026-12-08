@@ -1647,3 +1647,79 @@ Begin PostgreSQL integration using SQLAlchemy and configure the database connect
 Successfully implemented and tested the core Customer, Product, and Order API endpoints. Verified that request validation rejects invalid input and accepts valid product data.
 
 **Status:** Day 7 core API development and validation completed.
+
+
+## Day 8 – User Authentication and Role-Based Access Control (RBAC)
+Objective: Implement secure user authentication and establish role-based access control for backend API endpoints.
+Completed Tasks
+- Installed authentication dependencies: pwdlib[argon2], PyJWT, and python-multipart.
+- Implemented secure password hashing using Argon2.
+- Created the user registration endpoint.
+- Implemented user login functionality.
+- Implemented JWT access-token generation.
+- Implemented JWT token verification.
+- Created the current authenticated-user dependency using HTTP Bearer authentication.
+- Created the RBAC foundation using role-based permission checks.
+- Implemented and tested role-based access decisions.
+- Protected Customer API endpoints with role-based access control.
+- Protected Product API endpoints with role-based access control.
+- Tested authentication and authorization functionality.
+Technical Concepts Practiced
+- Password hashing with Argon2
+- User registration and login
+- JWT authentication
+- Access-token generation and verification
+- HTTP Bearer authentication
+- FastAPI dependencies
+- Role-Based Access Control (RBAC)
+- Endpoint authorization
+- HTTP 401 and 403 status codes
+Current Implementation Notes
+- User roles currently use a temporary in-memory mapping.
+- User authentication and role management are not yet integrated with PostgreSQL.
+- Database-backed user management is still pending.
+## Outcome
+Successfully implemented the authentication system and RBAC foundation. Protected Customer and Product API endpoints and established role-based access restrictions for authenticated users.
+
+## Status: Day 8 authentication and RBAC foundation completed.
+
+ ## Day 9 – Order API Protection and Authorization Testing
+Objective: Extend role-based access control to the Order API and verify authorization across Customer, Product, and Order APIs.
+Completed Tasks
+- Reviewed the existing Order API CRUD endpoints.
+- Implemented role-based access control for all five Order API endpoints.
+- Restricted order viewing operations to ADMIN, MANAGER, SALES, and ANALYST roles.
+- Restricted order creation and updating to ADMIN, MANAGER, and SALES roles.
+- Restricted order deletion to ADMIN only.
+- Verified role restrictions using require_role dependencies.
+- Checked Python syntax using compileall.
+- Conducted end-to-end API testing.
+- Tested missing, invalid, expired, and tampered JWT tokens.
+- Tested unauthorized access and role-based permissions.
+- Verified Order API create, read, update, and delete operations.
+- Tested order calculations and request validation.
+- Verified Customer and Product API authorization.
+- Checked API route registration and Bearer authentication in OpenAPI documentation.
+- Successfully passed 241 automated checks with 0 failures.
+Technical Concepts Practiced
+- Role-Based Access Control (RBAC)
+- FastAPI dependency injection
+- Endpoint-level authorization
+- JWT security testing
+- HTTP 401 Unauthorized
+- HTTP 403 Forbidden
+- HTTP 404 Not Found
+- HTTP 422 Unprocessable Entity
+- End-to-end API testing
+- CRUD operation testing
+- OpenAPI security documentation
+Current Implementation Notes
+- User roles are still simulated using an in-memory mapping.
+- Customer, Product, and Order data still use temporary in-memory storage.
+- PostgreSQL database integration is still pending.
+- Order endpoints do not yet verify customer and product IDs against database records.
+- Order unit prices are currently accepted from API requests.
+Outcome
+Successfully protected all Order API endpoints using role-based authorization. Verified authentication and authorization across Customer, Product, and Order APIs, with 241 automated checks passing and 0 failures.
+
+## Status: Day 9 Order API RBAC implementation and testing completed.
