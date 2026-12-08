@@ -8,6 +8,8 @@ from app.core.security import (
     verify_password,
     create_access_token,
 )
+from fastapi import Depends
+from app.core.security import get_current_user
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -113,3 +115,13 @@ def login_user(user: UserLogin):
             },
         },
     )
+
+@router.get("/me")
+def get_my_profile(
+    current_user: dict = Depends(get_current_user)
+):
+    return {
+        "success": True,
+        "message": "Authenticated user retrieved successfully",
+        "data": current_user
+    }
