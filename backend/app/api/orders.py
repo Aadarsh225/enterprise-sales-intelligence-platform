@@ -1,7 +1,8 @@
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from app.schemas.order import OrderCreate
 from app.schemas.common import APIResponse
+from app.core.permissions import require_role
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
 
@@ -11,7 +12,10 @@ next_order_id = 1
 
 
 @router.post("", response_model=APIResponse, status_code=201)
-def create_order(order: OrderCreate):
+def create_order(
+    order: OrderCreate,
+    current_user: dict = Depends(require_role("ADMIN", "MANAGER", "SALES")),
+):
     global next_order_id
 
     order_items = []
@@ -51,7 +55,11 @@ def create_order(order: OrderCreate):
 
 
 @router.get("", response_model=APIResponse)
-def get_orders():
+def get_orders(
+    current_user: dict = Depends(
+        require_role("ADMIN", "MANAGER", "SALES", "ANALYST")
+    ),
+):
     return APIResponse(
         message="Orders retrieved successfully",
         data=list(orders.values()),
@@ -59,7 +67,12 @@ def get_orders():
 
 
 @router.get("/{order_id}", response_model=APIResponse)
-def get_order(order_id: int):
+def get_order(
+    order_id: int,
+    current_user: dict = Depends(
+        require_role("ADMIN", "MANAGER", "SALES", "ANALYST")
+    ),
+):
     order = orders.get(order_id)
 
     if not order:
@@ -75,7 +88,13 @@ def get_order(order_id: int):
 
 
 @router.put("/{order_id}", response_model=APIResponse)
-def update_order(order_id: int, order: OrderCreate):
+def update_order(
+    order_id: int,
+    order: OrderCreate,
+    current_user: dict = Depends(
+        require_role("ADMIN", "MANAGER", "SALES")
+    ),
+):
     if order_id not in orders:
         raise HTTPException(
             status_code=404,
@@ -118,7 +137,10 @@ def update_order(order_id: int, order: OrderCreate):
 
 
 @router.delete("/{order_id}", response_model=APIResponse)
-def delete_order(order_id: int):
+def delete_order(
+    order_id: int,
+    current_user: dict = Depends(require_role("ADMIN")),
+):
     if order_id not in orders:
         raise HTTPException(
             status_code=404,
