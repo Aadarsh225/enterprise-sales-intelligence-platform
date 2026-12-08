@@ -45,3 +45,19 @@ def create_access_token(data: dict) -> str:
     )
 
     return encoded_jwt
+
+
+def verify_access_token(token: str) -> dict:
+    try:
+        payload = jwt.decode(
+            token,
+            settings.JWT_SECRET_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
+        )
+        return payload
+
+    except jwt.ExpiredSignatureError:
+        raise ValueError("Token has expired")
+
+    except jwt.InvalidTokenError:
+        raise ValueError("Invalid token")
