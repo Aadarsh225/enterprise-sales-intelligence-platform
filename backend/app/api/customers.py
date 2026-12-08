@@ -1,8 +1,9 @@
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.schemas.customer import CustomerCreate
 from app.schemas.common import APIResponse
+from app.core.permissions import require_role
 
 router = APIRouter(
     prefix="/customers",
@@ -15,7 +16,10 @@ next_customer_id = 1
 
 
 @router.post("", response_model=APIResponse, status_code=201)
-def create_customer(customer: CustomerCreate):
+def create_customer(
+    customer: CustomerCreate,
+    current_user: dict = Depends(require_role("ADMIN", "MANAGER", "SALES")),
+):
     global next_customer_id
 
     if any(
@@ -43,7 +47,11 @@ def create_customer(customer: CustomerCreate):
 
 
 @router.get("", response_model=APIResponse)
-def get_customers():
+def get_customers(
+    current_user: dict = Depends(
+        require_role("ADMIN", "MANAGER", "SALES", "ANALYST")
+    ),
+):
     return APIResponse(
         message="Customers retrieved successfully",
         data=list(customers.values()),
@@ -51,7 +59,12 @@ def get_customers():
 
 
 @router.get("/{customer_id}", response_model=APIResponse)
-def get_customer(customer_id: int):
+def get_customer(
+    customer_id: int,
+    current_user: dict = Depends(
+        require_role("ADMIN", "MANAGER", "SALES", "ANALYST")
+    ),
+):
     customer = customers.get(customer_id)
 
     if not customer:
@@ -64,7 +77,13 @@ def get_customer(customer_id: int):
 
 
 @router.put("/{customer_id}", response_model=APIResponse)
-def update_customer(customer_id: int, customer: CustomerCreate):
+def update_customer(
+    customer_id: int,
+    customer: CustomerCreate,
+    current_user: dict = Depends(
+        require_role("ADMIN", "MANAGER", "SALES")
+    ),
+):
     if customer_id not in customers:
         raise HTTPException(status_code=404, detail="Customer not found")
 
@@ -95,7 +114,10 @@ def update_customer(customer_id: int, customer: CustomerCreate):
 
 
 @router.delete("/{customer_id}", response_model=APIResponse)
-def delete_customer(customer_id: int):
+def delete_customer(
+    customer_id: int,
+    current_user: dict = Depends(require_role("ADMIN")),
+):
     if customer_id not in customers:
         raise HTTPException(status_code=404, detail="Customer not found")
 
