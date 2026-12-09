@@ -13,7 +13,17 @@ USER_ROLES: dict[int, list[str]] = {
 
 def require_role(*allowed_roles: str):
     def role_checker(current_user: dict = Depends(get_current_user)):
-        user_id = int(current_user["sub"])
+        try:
+            user_id = int(current_user["sub"])
+        except (TypeError, ValueError):
+            # A validly signed token whose subject is not a user ID must be
+            # rejected as an authentication failure, not crash with HTTP 500.
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or expired authentication token",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
         user_roles = USER_ROLES.get(user_id, [])
 
         if not any(role in user_roles for role in allowed_roles):
