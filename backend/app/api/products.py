@@ -1,39 +1,111 @@
 
-from fastapi import APIRouter, Depends, HTTPException
+import uuid
 
-from app.schemas.product import ProductCreate
-from app.schemas.common import APIResponse
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
+
 from app.core.permissions import require_role
+from app.db.errors import commit_or_409, is_foreign_key_violation, money_out
+from app.db.session import get_db
+from app.models.inventory import DEFAULT_LOCATION_CODE, Inventory
+from app.models.products import Category, Product, Supplier
+from app.schemas.common import APIResponse
+from app.schemas.product import ProductCreate
 
 router = APIRouter(prefix="/products", tags=["Products"])
 
-# Temporary in-memory storage
-products: dict[int, dict] = {}
-next_product_id = 1
+DUPLICATE = "Product code or SKU already exists"
+NOT_FOUND = "Product not found"
+IN_USE = "Product is used in existing orders and cannot be deleted"
+
+
+def _stock_record(product: Product) -> Inventory | None:
+    return next(
+        (row for row in product.inventory if row.location_code == DEFAULT_LOCATION_CODE),
+        None,
+    )
+
+
+def serialize_product(product: Product) -> dict:
+    stock = _stock_record(product)
+    return {
+        "id": str(product.id),
+        "product_code": product.product_code,
+        "name": product.name,
+        "description": product.description,
+        "category_id": str(product.category_id) if product.category_id else None,
+        "supplier_id": str(product.supplier_id) if product.supplier_id else None,
+        "sku": product.sku,
+        "unit_price": money_out(product.unit_price),
+        "cost_price": money_out(product.cost_price),
+        "quantity_on_hand": stock.quantity_on_hand if stock else 0,
+        "is_active": product.is_active,
+    }
+
+
+def _load(db: Session, product_id: uuid.UUID) -> Product:
+    product = db.scalar(
+        select(Product)
+        .options(selectinload(Product.inventory))
+        .where(Product.id == product_id)
+    )
+    if product is None:
+        raise HTTPException(status_code=404, detail=NOT_FOUND)
+    return product
+
+
+def _exists(db: Session, condition, exclude_id: uuid.UUID | None) -> bool:
+    statement = select(Product.id).where(condition)
+    if exclude_id is not None:
+        statement = statement.where(Product.id != exclude_id)
+    return db.scalar(statement) is not None
+
+
+def _check_unique(db: Session, data: ProductCreate, exclude_id: uuid.UUID | None = None) -> None:
+    if _exists(db, Product.product_code == data.product_code, exclude_id):
+        raise HTTPException(status_code=409, detail="Product code already exists")
+    if data.sku is not None and _exists(db, Product.sku == data.sku, exclude_id):
+        raise HTTPException(status_code=409, detail="SKU already exists")
+
+
+def _check_references(db: Session, data: ProductCreate) -> None:
+    if data.category_id is not None and db.get(Category, data.category_id) is None:
+        raise HTTPException(status_code=404, detail="Category not found")
+    if data.supplier_id is not None and db.get(Supplier, data.supplier_id) is None:
+        raise HTTPException(status_code=404, detail="Supplier not found")
+
+
+def _apply(product: Product, data: ProductCreate) -> None:
+    for field, value in data.model_dump(exclude={"quantity_on_hand"}).items():
+        setattr(product, field, value)
+
+    stock = _stock_record(product)
+    if stock is None:
+        product.inventory.append(
+            Inventory(location_code=DEFAULT_LOCATION_CODE, quantity_on_hand=data.quantity_on_hand)
+        )
+    else:
+        stock.quantity_on_hand = data.quantity_on_hand
 
 
 @router.post("", response_model=APIResponse, status_code=201)
 def create_product(
     product: ProductCreate,
     current_user: dict = Depends(require_role("ADMIN", "MANAGER")),
+    db: Session = Depends(get_db),
 ):
-    global next_product_id
+    _check_unique(db, product)
+    _check_references(db, product)
 
-    if any(
-        item["product_code"] == product.product_code
-        for item in products.values()
-    ):
-        raise HTTPException(status_code=409, detail="Product code already exists")
+    new_product = Product(inventory=[])
+    _apply(new_product, product)
+    db.add(new_product)
+    # Product and its stock record are written in one transaction.
+    commit_or_409(db, unique_detail=DUPLICATE)
 
-    new_product = {
-        "id": next_product_id,
-        **product.model_dump(),
-    }
-
-    products[next_product_id] = new_product
-    next_product_id += 1
-
-    return APIResponse(message="Product created successfully", data=new_product)
+    return APIResponse(message="Product created successfully", data=serialize_product(new_product))
 
 
 @router.get("", response_model=APIResponse)
@@ -41,60 +113,64 @@ def get_products(
     current_user: dict = Depends(
         require_role("ADMIN", "MANAGER", "SALES", "ANALYST")
     ),
+    db: Session = Depends(get_db),
 ):
+    products = db.scalars(
+        select(Product)
+        .options(selectinload(Product.inventory))
+        .order_by(Product.created_at, Product.product_code)
+    )
     return APIResponse(
         message="Products retrieved successfully",
-        data=list(products.values()),
+        data=[serialize_product(p) for p in products],
     )
 
 
 @router.get("/{product_id}", response_model=APIResponse)
 def get_product(
-    product_id: int,
+    product_id: uuid.UUID,
     current_user: dict = Depends(
         require_role("ADMIN", "MANAGER", "SALES", "ANALYST")
     ),
+    db: Session = Depends(get_db),
 ):
-    product = products.get(product_id)
-
-    if not product:
-        raise HTTPException(status_code=404, detail="Product not found")
-
-    return APIResponse(message="Product retrieved successfully", data=product)
+    return APIResponse(message="Product retrieved successfully", data=serialize_product(_load(db, product_id)))
 
 
 @router.put("/{product_id}", response_model=APIResponse)
 def update_product(
-    product_id: int,
+    product_id: uuid.UUID,
     product: ProductCreate,
     current_user: dict = Depends(require_role("ADMIN", "MANAGER")),
+    db: Session = Depends(get_db),
 ):
-    if product_id not in products:
-        raise HTTPException(status_code=404, detail="Product not found")
+    existing = _load(db, product_id)
+    _check_unique(db, product, exclude_id=product_id)
+    _check_references(db, product)
 
-    updated_data = product.model_dump()
+    _apply(existing, product)
+    commit_or_409(db, unique_detail=DUPLICATE)
 
-    for existing_id, existing in products.items():
-        if (
-            existing_id != product_id
-            and existing["product_code"] == updated_data["product_code"]
-        ):
-            raise HTTPException(status_code=409, detail="Product code already exists")
-
-    updated_product = {"id": product_id, **updated_data}
-    products[product_id] = updated_product
-
-    return APIResponse(message="Product updated successfully", data=updated_product)
+    return APIResponse(message="Product updated successfully", data=serialize_product(existing))
 
 
 @router.delete("/{product_id}", response_model=APIResponse)
 def delete_product(
-    product_id: int,
+    product_id: uuid.UUID,
     current_user: dict = Depends(require_role("ADMIN")),
+    db: Session = Depends(get_db),
 ):
-    if product_id not in products:
-        raise HTTPException(status_code=404, detail="Product not found")
+    product = _load(db, product_id)
+    deleted = serialize_product(product)
 
-    deleted_product = products.pop(product_id)
+    db.delete(product)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if is_foreign_key_violation(exc):
+            # Order items reference this product; sales history must be kept.
+            raise HTTPException(status_code=409, detail=IN_USE)
+        raise
 
-    return APIResponse(message="Product deleted successfully", data=deleted_product)
+    return APIResponse(message="Product deleted successfully", data=deleted)
