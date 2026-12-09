@@ -1,0 +1,99 @@
+/**
+ * Types mirroring the FastAPI response and request schemas.
+ * All identifiers are UUID strings.
+ */
+
+export type UUID = string;
+
+export interface HealthStatus {
+  status: string;
+  service?: string;
+  database?: string;
+}
+
+export type CustomerType = "INDIVIDUAL" | "BUSINESS";
+
+export interface Customer {
+  id: UUID;
+  customer_code: string;
+  customer_type: CustomerType;
+  company_name: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  email: string | null;
+  phone: string | null;
+  is_active: boolean;
+}
+
+export interface CustomerInput {
+  customer_code: string;
+  customer_type: CustomerType;
+  company_name: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  email: string | null;
+  phone: string | null;
+}
+
+export interface Product {
+  id: UUID;
+  product_code: string;
+  name: string;
+  description: string | null;
+  category_id: UUID | null;
+  supplier_id: UUID | null;
+  sku: string | null;
+  unit_price: number;
+  cost_price: number;
+  quantity_on_hand: number;
+  is_active: boolean;
+}
+
+export interface ProductInput {
+  product_code: string;
+  name: string;
+  description: string | null;
+  category_id: UUID | null;
+  supplier_id: UUID | null;
+  sku: string | null;
+  unit_price: string;
+  cost_price: string;
+  quantity_on_hand: number;
+  is_active: boolean;
+}
+
+export type OrderStatus = "PENDING" | "CONFIRMED" | "PROCESSING" | "SHIPPED" | "DELIVERED" | "CANCELLED";
+
+export interface OrderItem {
+  id: UUID;
+  product_id: UUID;
+  quantity: number;
+  unit_price: number;
+  subtotal: number;
+}
+
+export interface Order {
+  id: UUID;
+  customer_id: UUID;
+  order_number: string;
+  status: OrderStatus;
+  items: OrderItem[];
+  total_amount: number;
+  shipping_address: string;
+  billing_address: string;
+  notes: string | null;
+}
+
+export interface OrderItemInput {
+  product_id: UUID;
+  quantity: number;
+  unit_price: string;
+}
+
+export interface OrderInput {
+  customer_id: UUID;
+  items: OrderItemInput[];
+  shipping_address: string;
+  billing_address: string;
+  notes: string | null;
+}
