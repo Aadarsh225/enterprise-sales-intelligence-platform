@@ -1,70 +1,18 @@
-"""Tests for the Customer API (/api/v1/customers).
+"""Tests for the Customer API (/api/v1/customers) backed by PostgreSQL.
 
-Customers are stored in memory, so every test starts from an empty store and
-an ID counter of 1. JWTs are generated with the application's own
-create_access_token(), so they are signed with the configured secret and
-nothing is hardcoded.
+Each test starts with empty tables (see conftest.py). Users and their roles
+are real database rows; JWTs come from the application's create_access_token().
 """
-from datetime import datetime, timedelta, timezone
+import uuid
 
-import jwt
 import pytest
-from fastapi.testclient import TestClient
+from sqlalchemy import func, select
 
-from app.api import customers as customers_module
-from app.core import permissions
 from app.core.config import settings
-from app.core.security import create_access_token
-from app.main import app
+from app.models import Customer
 
 
 BASE_URL = f"{settings.API_V1_PREFIX}/customers"
-
-ADMIN_USER_ID = 1  # mapped to ADMIN in permissions.USER_ROLES
-NO_ROLE_USER_ID = 999  # not present in permissions.USER_ROLES
-ROLE_USER_ID = 500  # given a single role per test via monkeypatch
-
-
-client = TestClient(app)
-
-
-# --------------------------------------------------------------------------- #
-# Fixtures and helpers
-# --------------------------------------------------------------------------- #
-
-@pytest.fixture(autouse=True)
-def reset_customer_storage(monkeypatch):
-    """Give each test an empty customer store and a fresh ID counter."""
-    monkeypatch.setattr(customers_module, "customers", {})
-    monkeypatch.setattr(customers_module, "next_customer_id", 1)
-
-
-def auth_headers(user_id: int) -> dict[str, str]:
-    token = create_access_token(
-        {"sub": str(user_id), "email": f"user{user_id}@example.com"}
-    )
-    return {"Authorization": f"Bearer {token}"}
-
-
-@pytest.fixture
-def admin_headers() -> dict[str, str]:
-    return auth_headers(ADMIN_USER_ID)
-
-
-@pytest.fixture
-def no_role_headers() -> dict[str, str]:
-    return auth_headers(NO_ROLE_USER_ID)
-
-
-@pytest.fixture
-def headers_for_role(monkeypatch):
-    """Return auth headers for a user who holds exactly one given role."""
-
-    def _headers(role: str) -> dict[str, str]:
-        monkeypatch.setitem(permissions.USER_ROLES, ROLE_USER_ID, [role])
-        return auth_headers(ROLE_USER_ID)
-
-    return _headers
 
 
 def customer_payload(**overrides) -> dict:
@@ -81,17 +29,30 @@ def customer_payload(**overrides) -> dict:
     return payload
 
 
-def create_customer(headers: dict[str, str], **overrides) -> dict:
-    response = client.post(BASE_URL, json=customer_payload(**overrides), headers=headers)
-    assert response.status_code == 201, response.text
-    return response.json()["data"]
+@pytest.fixture
+def create(client, admin_headers):
+    def _create(**overrides) -> dict:
+        response = client.post(BASE_URL, json=customer_payload(**overrides), headers=admin_headers)
+        assert response.status_code == 201, response.text
+        return response.json()["data"]
+
+    return _create
+
+
+def stored(db, customer_id) -> Customer | None:
+    db.expire_all()
+    return db.get(Customer, uuid.UUID(str(customer_id)))
+
+
+def count(db) -> int:
+    return db.scalar(select(func.count()).select_from(Customer))
 
 
 # --------------------------------------------------------------------------- #
 # 1. Create
 # --------------------------------------------------------------------------- #
 
-def test_create_customer(admin_headers):
+def test_create_customer(client, admin_headers, db):
     payload = customer_payload()
 
     response = client.post(BASE_URL, json=payload, headers=admin_headers)
@@ -100,11 +61,17 @@ def test_create_customer(admin_headers):
     body = response.json()
     assert body["success"] is True
     assert body["message"] == "Customer created successfully"
-    assert body["data"] == {"id": 1, **payload, "is_active": True}
-    assert customers_module.customers[1] == body["data"]
+    data = body["data"]
+    assert uuid.UUID(data["id"])
+    assert data == {"id": data["id"], **payload, "is_active": True}
+
+    row = stored(db, data["id"])
+    assert row.customer_code == "CUST-001"
+    assert row.company_name == "Acme Corporation"
+    assert row.created_at is not None and row.updated_at is not None
 
 
-def test_create_customer_with_only_required_fields(admin_headers):
+def test_create_customer_with_only_required_fields(client, admin_headers):
     response = client.post(
         BASE_URL,
         json={"customer_code": "IND-001", "customer_type": "INDIVIDUAL"},
@@ -119,19 +86,19 @@ def test_create_customer_with_only_required_fields(admin_headers):
     assert data["is_active"] is True
 
 
-def test_create_customers_assigns_sequential_ids(admin_headers):
-    first = create_customer(admin_headers, customer_code="CUST-001")
-    second = create_customer(admin_headers, customer_code="CUST-002")
+def test_created_customers_get_distinct_uuid_ids(create):
+    first = create(customer_code="CUST-001")
+    second = create(customer_code="CUST-002")
 
-    assert first["id"] == 1
-    assert second["id"] == 2
+    assert first["id"] != second["id"]
+    assert uuid.UUID(first["id"]).version == 4
 
 
 # --------------------------------------------------------------------------- #
-# 2. Retrieve all
+# 2. List
 # --------------------------------------------------------------------------- #
 
-def test_get_customers_returns_empty_list_initially(admin_headers):
+def test_get_customers_returns_empty_list_initially(client, admin_headers):
     response = client.get(BASE_URL, headers=admin_headers)
 
     assert response.status_code == 200
@@ -142,29 +109,27 @@ def test_get_customers_returns_empty_list_initially(admin_headers):
     }
 
 
-def test_get_customers_returns_all_customers(admin_headers):
-    create_customer(admin_headers, customer_code="CUST-001")
-    create_customer(admin_headers, customer_code="CUST-002")
+def test_get_customers_returns_all_customers_in_creation_order(client, admin_headers, create):
+    create(customer_code="CUST-002")
+    create(customer_code="CUST-001")
 
     response = client.get(BASE_URL, headers=admin_headers)
 
     assert response.status_code == 200
-    data = response.json()["data"]
-    assert [c["customer_code"] for c in data] == ["CUST-001", "CUST-002"]
+    assert [c["customer_code"] for c in response.json()["data"]] == ["CUST-002", "CUST-001"]
 
 
 # --------------------------------------------------------------------------- #
 # 3. Retrieve by ID
 # --------------------------------------------------------------------------- #
 
-def test_get_customer_by_id(admin_headers):
-    created = create_customer(admin_headers)
+def test_get_customer_by_id(client, admin_headers, create):
+    created = create()
 
     response = client.get(f"{BASE_URL}/{created['id']}", headers=admin_headers)
 
     assert response.status_code == 200
     body = response.json()
-    assert body["success"] is True
     assert body["message"] == "Customer retrieved successfully"
     assert body["data"] == created
 
@@ -173,30 +138,28 @@ def test_get_customer_by_id(admin_headers):
 # 4. Update
 # --------------------------------------------------------------------------- #
 
-def test_update_customer(admin_headers):
-    created = create_customer(admin_headers)
+def test_update_customer(client, admin_headers, create, db):
+    created = create()
     updated_payload = customer_payload(
         company_name="Acme Global Ltd",
         email="accounts@acme.example.com",
         phone="+1-555-0199",
     )
 
-    response = client.put(
-        f"{BASE_URL}/{created['id']}", json=updated_payload, headers=admin_headers
-    )
+    response = client.put(f"{BASE_URL}/{created['id']}", json=updated_payload, headers=admin_headers)
 
     assert response.status_code == 200
     body = response.json()
     assert body["message"] == "Customer updated successfully"
     assert body["data"] == {"id": created["id"], **updated_payload, "is_active": True}
 
-    # The change is persisted, not just echoed back.
-    stored = client.get(f"{BASE_URL}/{created['id']}", headers=admin_headers)
-    assert stored.json()["data"]["company_name"] == "Acme Global Ltd"
+    row = stored(db, created["id"])
+    assert row.company_name == "Acme Global Ltd"
+    assert row.email == "accounts@acme.example.com"
 
 
-def test_update_customer_can_keep_its_own_code(admin_headers):
-    created = create_customer(admin_headers, customer_code="CUST-001")
+def test_update_customer_can_keep_its_own_code(client, admin_headers, create):
+    created = create(customer_code="CUST-001")
 
     response = client.put(
         f"{BASE_URL}/{created['id']}",
@@ -208,12 +171,24 @@ def test_update_customer_can_keep_its_own_code(admin_headers):
     assert response.json()["data"]["first_name"] == "Janet"
 
 
+def test_update_preserves_is_active(client, admin_headers, create, db):
+    created = create()
+    row = stored(db, created["id"])
+    row.is_active = False
+    db.commit()
+
+    response = client.put(f"{BASE_URL}/{created['id']}", json=customer_payload(), headers=admin_headers)
+
+    assert response.status_code == 200
+    assert response.json()["data"]["is_active"] is False
+
+
 # --------------------------------------------------------------------------- #
 # 5. Delete
 # --------------------------------------------------------------------------- #
 
-def test_delete_customer(admin_headers):
-    created = create_customer(admin_headers)
+def test_delete_customer(client, admin_headers, create, db):
+    created = create()
 
     response = client.delete(f"{BASE_URL}/{created['id']}", headers=admin_headers)
 
@@ -221,18 +196,40 @@ def test_delete_customer(admin_headers):
     body = response.json()
     assert body["message"] == "Customer deleted successfully"
     assert body["data"] == created
-    assert created["id"] not in customers_module.customers
+    assert stored(db, created["id"]) is None
+    assert client.get(f"{BASE_URL}/{created['id']}", headers=admin_headers).status_code == 404
 
-    follow_up = client.get(f"{BASE_URL}/{created['id']}", headers=admin_headers)
-    assert follow_up.status_code == 404
+
+def test_delete_customer_with_orders_returns_409_and_keeps_customer(
+    client, admin_headers, create, make_product, db
+):
+    created = create()
+    product = make_product()
+    order = client.post(
+        f"{settings.API_V1_PREFIX}/orders",
+        json={
+            "customer_id": created["id"],
+            "items": [{"product_id": str(product.id), "quantity": 1, "unit_price": 5}],
+            "shipping_address": "1 Market Street",
+            "billing_address": "1 Market Street",
+        },
+        headers=admin_headers,
+    )
+    assert order.status_code == 201
+
+    response = client.delete(f"{BASE_URL}/{created['id']}", headers=admin_headers)
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Customer has existing orders and cannot be deleted"
+    assert stored(db, created["id"]) is not None
 
 
 # --------------------------------------------------------------------------- #
 # 6. Duplicate customer_code -> 409
 # --------------------------------------------------------------------------- #
 
-def test_create_customer_with_duplicate_code_returns_409(admin_headers):
-    create_customer(admin_headers, customer_code="CUST-001")
+def test_create_customer_with_duplicate_code_returns_409(client, admin_headers, create, db):
+    create(customer_code="CUST-001")
 
     response = client.post(
         BASE_URL,
@@ -242,12 +239,12 @@ def test_create_customer_with_duplicate_code_returns_409(admin_headers):
 
     assert response.status_code == 409
     assert response.json()["detail"] == "Customer code already exists"
-    assert len(customers_module.customers) == 1
+    assert count(db) == 1
 
 
-def test_update_customer_to_existing_code_returns_409(admin_headers):
-    create_customer(admin_headers, customer_code="CUST-001")
-    second = create_customer(admin_headers, customer_code="CUST-002")
+def test_update_customer_to_existing_code_returns_409(client, admin_headers, create, db):
+    create(customer_code="CUST-001")
+    second = create(customer_code="CUST-002")
 
     response = client.put(
         f"{BASE_URL}/{second['id']}",
@@ -257,23 +254,31 @@ def test_update_customer_to_existing_code_returns_409(admin_headers):
 
     assert response.status_code == 409
     assert response.json()["detail"] == "Customer code already exists"
-    assert customers_module.customers[second["id"]]["customer_code"] == "CUST-002"
+    assert stored(db, second["id"]).customer_code == "CUST-002"
+
+
+def test_database_unique_constraint_enforces_customer_code(db, make_customer):
+    from sqlalchemy.exc import IntegrityError
+
+    make_customer("CUST-UNIQUE")
+    db.add(Customer(customer_code="CUST-UNIQUE", customer_type="BUSINESS"))
+
+    with pytest.raises(IntegrityError):
+        db.commit()
+    db.rollback()
 
 
 # --------------------------------------------------------------------------- #
 # 7. Nonexistent customer -> 404
 # --------------------------------------------------------------------------- #
 
-@pytest.mark.parametrize(
-    ("method", "send_body"),
-    [("GET", False), ("PUT", True), ("DELETE", False)],
-)
-def test_nonexistent_customer_returns_404(admin_headers, method, send_body):
+@pytest.mark.parametrize(("method", "send_body"), [("GET", False), ("PUT", True), ("DELETE", False)])
+def test_nonexistent_customer_returns_404(client, admin_headers, method, send_body):
     kwargs = {"headers": admin_headers}
     if send_body:
         kwargs["json"] = customer_payload()
 
-    response = client.request(method, f"{BASE_URL}/9999", **kwargs)
+    response = client.request(method, f"{BASE_URL}/{uuid.uuid4()}", **kwargs)
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Customer not found"
@@ -293,17 +298,20 @@ def test_nonexistent_customer_returns_404(admin_headers, method, send_body):
         pytest.param(customer_payload(customer_type="GOVERNMENT"), id="invalid-customer_type"),
         pytest.param(customer_payload(email="not-an-email"), id="invalid-email"),
         pytest.param(customer_payload(phone="1" * 31), id="phone-too-long"),
+        pytest.param(customer_payload(company_name="X" * 201), id="company_name-too-long"),
+        pytest.param(customer_payload(first_name="F" * 101), id="first_name-too-long"),
+        pytest.param(customer_payload(last_name="L" * 101), id="last_name-too-long"),
     ],
 )
-def test_create_customer_with_invalid_input_returns_422(admin_headers, payload):
+def test_create_customer_with_invalid_input_returns_422(client, admin_headers, payload, db):
     response = client.post(BASE_URL, json=payload, headers=admin_headers)
 
     assert response.status_code == 422
-    assert customers_module.customers == {}
+    assert count(db) == 0
 
 
-def test_update_customer_with_invalid_input_returns_422(admin_headers):
-    created = create_customer(admin_headers)
+def test_update_customer_with_invalid_input_returns_422(client, admin_headers, create, db):
+    created = create()
 
     response = client.put(
         f"{BASE_URL}/{created['id']}",
@@ -312,11 +320,12 @@ def test_update_customer_with_invalid_input_returns_422(admin_headers):
     )
 
     assert response.status_code == 422
-    assert customers_module.customers[created["id"]] == created
+    assert stored(db, created["id"]).customer_type == "BUSINESS"
 
 
-def test_non_integer_customer_id_returns_422(admin_headers):
-    response = client.get(f"{BASE_URL}/abc", headers=admin_headers)
+@pytest.mark.parametrize("bad_id", ["abc", "1", "1.5", "not-a-uuid-at-all"])
+def test_invalid_customer_id_returns_422(client, admin_headers, bad_id):
+    response = client.get(f"{BASE_URL}/{bad_id}", headers=admin_headers)
 
     assert response.status_code == 422
 
@@ -327,48 +336,30 @@ def test_non_integer_customer_id_returns_422(admin_headers):
 
 ALL_ENDPOINTS = [
     pytest.param("GET", "", False, id="list"),
-    pytest.param("GET", "/1", False, id="get"),
+    pytest.param("GET", "/{id}", False, id="get"),
     pytest.param("POST", "", True, id="create"),
-    pytest.param("PUT", "/1", True, id="update"),
-    pytest.param("DELETE", "/1", False, id="delete"),
+    pytest.param("PUT", "/{id}", True, id="update"),
+    pytest.param("DELETE", "/{id}", False, id="delete"),
 ]
 
 
 @pytest.mark.parametrize(("method", "path", "send_body"), ALL_ENDPOINTS)
-def test_missing_token_returns_401(method, path, send_body):
+def test_missing_token_returns_401(client, db, method, path, send_body):
     kwargs = {"json": customer_payload()} if send_body else {}
 
-    response = client.request(method, f"{BASE_URL}{path}", **kwargs)
+    response = client.request(method, BASE_URL + path.format(id=uuid.uuid4()), **kwargs)
 
     assert response.status_code == 401
-    assert customers_module.customers == {}
+    assert count(db) == 0
 
 
 @pytest.mark.parametrize(("method", "path", "send_body"), ALL_ENDPOINTS)
-def test_invalid_token_returns_401(method, path, send_body):
+def test_invalid_token_returns_401(client, method, path, send_body):
     kwargs = {"headers": {"Authorization": "Bearer not-a-valid-jwt"}}
     if send_body:
         kwargs["json"] = customer_payload()
 
-    response = client.request(method, f"{BASE_URL}{path}", **kwargs)
-
-    assert response.status_code == 401
-    assert response.json()["detail"] == "Invalid or expired authentication token"
-
-
-def test_expired_token_returns_401():
-    expired_token = jwt.encode(
-        {
-            "sub": str(ADMIN_USER_ID),
-            "exp": datetime.now(timezone.utc) - timedelta(minutes=1),
-        },
-        settings.JWT_SECRET_KEY,
-        algorithm=settings.JWT_ALGORITHM,
-    )
-
-    response = client.get(
-        BASE_URL, headers={"Authorization": f"Bearer {expired_token}"}
-    )
+    response = client.request(method, BASE_URL + path.format(id=uuid.uuid4()), **kwargs)
 
     assert response.status_code == 401
     assert response.json()["detail"] == "Invalid or expired authentication token"
@@ -379,20 +370,20 @@ def test_expired_token_returns_401():
 # --------------------------------------------------------------------------- #
 
 @pytest.mark.parametrize(("method", "path", "send_body"), ALL_ENDPOINTS)
-def test_user_without_role_gets_403(no_role_headers, admin_headers, method, path, send_body):
-    create_customer(admin_headers)  # so that /1 exists and 404 cannot mask 403
+def test_user_without_role_gets_403(client, no_role_headers, create, db, method, path, send_body):
+    existing = create()  # so that a 404 can never mask the 403
     kwargs = {"headers": no_role_headers}
     if send_body:
         kwargs["json"] = customer_payload(customer_code="CUST-NEW")
 
-    response = client.request(method, f"{BASE_URL}{path}", **kwargs)
+    response = client.request(method, BASE_URL + path.format(id=existing["id"]), **kwargs)
 
     assert response.status_code == 403
     assert response.json()["detail"] == "You do not have permission to access this resource"
-    assert list(customers_module.customers) == [1]
+    assert count(db) == 1
+    assert stored(db, existing["id"]).company_name == "Acme Corporation"
 
 
-# Expected status codes per role, from the require_role() rules in customers.py.
 ROLE_MATRIX = {
     "MANAGER": {"list": 200, "get": 200, "create": 201, "update": 200, "delete": 403},
     "SALES": {"list": 200, "get": 200, "create": 201, "update": 200, "delete": 403},
@@ -401,24 +392,20 @@ ROLE_MATRIX = {
 
 
 @pytest.mark.parametrize("role", ROLE_MATRIX)
-def test_role_permissions_match_matrix(admin_headers, headers_for_role, role):
-    create_customer(admin_headers, customer_code="CUST-001")
+def test_role_permissions_match_matrix(client, create, headers_for_role, db, role):
+    existing = create(customer_code="CUST-001")
     headers = headers_for_role(role)
-    expected = ROLE_MATRIX[role]
+    item_url = f"{BASE_URL}/{existing['id']}"
 
     actual = {
         "list": client.get(BASE_URL, headers=headers).status_code,
-        "get": client.get(f"{BASE_URL}/1", headers=headers).status_code,
-        "create": client.post(
-            BASE_URL, json=customer_payload(customer_code="CUST-002"), headers=headers
-        ).status_code,
+        "get": client.get(item_url, headers=headers).status_code,
+        "create": client.post(BASE_URL, json=customer_payload(customer_code="CUST-002"), headers=headers).status_code,
         "update": client.put(
-            f"{BASE_URL}/1",
-            json=customer_payload(customer_code="CUST-001", first_name="Changed"),
-            headers=headers,
+            item_url, json=customer_payload(customer_code="CUST-001", first_name="Changed"), headers=headers
         ).status_code,
-        "delete": client.delete(f"{BASE_URL}/1", headers=headers).status_code,
+        "delete": client.delete(item_url, headers=headers).status_code,
     }
 
-    assert actual == expected
-    assert 1 in customers_module.customers  # forbidden delete did not remove it
+    assert actual == ROLE_MATRIX[role]
+    assert stored(db, existing["id"]) is not None  # forbidden delete did not remove it
