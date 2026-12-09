@@ -24,7 +24,7 @@ export const workspaceNavigation: NavItem[] = [
 ];
 
 export const preferenceNavigation: NavItem[] = [
-  { name: "Settings", href: "/settings", icon: Settings, description: "Account and preferences" },
+  { name: "Settings", href: "/settings", icon: Settings, description: "Account and access" },
 ];
 
 export function isActive(pathname: string, href: string): boolean {

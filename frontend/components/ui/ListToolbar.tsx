@@ -4,9 +4,10 @@ import { RefreshCw, Search } from "lucide-react";
 interface ListToolbarProps {
   title: string;
   subtitle: string;
-  search: string;
-  onSearch: (value: string) => void;
-  searchLabel: string;
+  /** Omit search, onSearch and searchLabel for pages without a searchable list. */
+  search?: string;
+  onSearch?: (value: string) => void;
+  searchLabel?: string;
   onRefresh: () => void;
   refreshing: boolean;
   actions?: ReactNode;
@@ -21,17 +22,19 @@ export default function ListToolbar({ title, subtitle, search, onSearch, searchL
         <p className="text-sm text-slate-500 mt-1">{subtitle}</p>
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-3 py-2">
-          <Search size={16} className="text-slate-400" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => onSearch(e.target.value)}
-            placeholder={searchLabel}
-            aria-label={searchLabel}
-            className="bg-transparent outline-none text-sm w-44"
-          />
-        </div>
+        {onSearch && (
+          <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-3 py-2">
+            <Search size={16} className="text-slate-400" />
+            <input
+              type="search"
+              value={search ?? ""}
+              onChange={(e) => onSearch(e.target.value)}
+              placeholder={searchLabel}
+              aria-label={searchLabel}
+              className="bg-transparent outline-none text-sm w-44"
+            />
+          </div>
+        )}
         <button
           onClick={onRefresh}
           disabled={refreshing}
