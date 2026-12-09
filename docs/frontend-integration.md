@@ -49,7 +49,7 @@ All identifiers are UUID strings.
 |---|---|---|
 | `POST /auth/login` | public | `{email, password}` → `{access_token, token_type, user}` |
 | `POST /auth/register` | public | `{first_name, last_name, email, password}` (grants no role) |
-| `GET /auth/me` | any authenticated user | the current user |
+| `GET /auth/me` | any authenticated user | token claims `sub`, `email`, `exp`, plus `first_name`, `last_name`, active `roles` and the `permissions` granted through them (profile fields added on Day 12, additively) |
 | `GET /health`, `GET /health/database` | public | service and database status |
 | `GET /customers`, `GET /customers/{id}` | all four roles | customer(s) |
 | `POST /customers`, `PUT /customers/{id}` | ADMIN, MANAGER, SALES | `customer_code` (3–30), `customer_type` (`INDIVIDUAL`/`BUSINESS`), optional `company_name`, `first_name`, `last_name`, `email`, `phone` |
@@ -106,3 +106,49 @@ Browser ──(same origin, HttpOnly cookie)──▶ Next.js route handlers ─
 
 `NEXT_PUBLIC_API_URL` holds the FastAPI base URL. It is not a secret; the
 Next.js server uses it to reach FastAPI.
+
+## 5. Frontend features
+
+| Page | Backend calls | Notes |
+|---|---|---|
+| `/login` | `POST /api/auth/login` | Client validation, generic error for bad credentials, "session expired" and "signed out" notices, safe `next` redirect (relative paths only) |
+| `/` Dashboard | `GET /orders`, `/customers`, `/products` | See section 3; no invented KPIs |
+| `/customers` | customer CRUD | Search, details dialog, create/edit form with field errors (409 duplicate code mapped to the field), delete confirmation (409 when the customer has orders) |
+| `/products` | product CRUD | Prices kept as decimal strings (at most 2 decimals), 409 duplicate code/SKU and 404 unknown category/supplier mapped to fields |
+| `/orders` | order CRUD + customer/product lists | Customer and product chosen from lists loaded from the API (no free-typed UUIDs), several item lines, quantity 1–2,147,483,647, unit price defaulting to the catalogue price. The form shows an *estimated* total; the toast, list and details show the server's `total_amount`. `?view=<id>` deep-links to an order's details. |
+| `/analytics` | `GET /orders`, `/customers`, `/products` | Orders by status, top products and top customers by order value, all computed from current records. States that trends and growth are not available. |
+| `/settings` | `GET /auth/me` | Name, email, roles, permission matrix and session expiry (read-only; there are no profile endpoints) |
+
+Every form uses a synchronous submit lock (`useSubmitLock`), so repeated clicks or Enter presses in the same tick send one request. Every list has loading, empty, error and "access restricted" (403) states. Unknown routes show a 404 page, and unexpected rendering errors are caught by a root error boundary.
+
+## 6. Role-based access in the frontend
+
+The backend enforces access with `require_role(...)` on every endpoint. Its seeded `role_permissions` table describes the same matrix:
+
+| Resource | Read | Create / update | Delete |
+|---|---|---|---|
+| Customers | ADMIN, MANAGER, SALES, ANALYST | ADMIN, MANAGER, SALES | ADMIN |
+| Products | ADMIN, MANAGER, SALES, ANALYST | ADMIN, MANAGER | ADMIN |
+| Orders | ADMIN, MANAGER, SALES, ANALYST | ADMIN, MANAGER, SALES | ADMIN |
+
+`GET /auth/me` returns the user's active roles and permission names, read from PostgreSQL. The backend tests in `tests/test_permissions.py` assert that these permissions equal the enforced matrix for every role.
+
+The frontend uses `can("order:create")` and similar checks from `AuthProvider` only to **hide** controls the user cannot use:
+- create buttons;
+- edit and delete row actions;
+- empty-state wording.
+
+A user without a role sees a notice instead of failing silently. Hidden controls are a convenience, not a protection. A forged request is still refused with 403 by the backend; the UI shows it as "Access restricted" and keeps the session.
+
+## 7. Verification
+
+- **TypeScript and lint:** `npx tsc --noEmit`, `npm run lint` and `next build` all pass.
+- **Backend:** `pytest` runs against the isolated `nexasales_test` database.
+- **End to end:** `e2e/` drives headless Chrome against the production build and the backend, using a separate `nexasales_e2e_test` database. It covers:
+  - auth;
+  - the dashboard;
+  - customers, products and orders;
+  - RBAC for all four roles and a user without a role;
+  - navigation, the 404 page and a 375 px layout.
+
+  See `e2e/README.md`.

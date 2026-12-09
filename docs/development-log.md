@@ -1870,3 +1870,70 @@ Established the foundation for automated backend testing and verified the root a
 ### Outcome
 
 The backend now persists all business data in PostgreSQL, using versioned migrations and database-backed authentication and RBAC. A safety-checked integration test suite covers it.
+
+## Day 12 – Frontend and Backend Integration
+
+### Objective
+
+Connect the Next.js frontend to the FastAPI backend with real data, secure authentication and role-aware UI, replacing all sample data.
+
+### Work Completed
+
+1. **API client and configuration.** `NEXT_PUBLIC_API_URL` selects the backend (default `http://127.0.0.1:8000/api/v1`). A typed client normalises the backend's three error formats into `ApiError`, with field errors for forms.
+
+2. **Authentication (backend-for-frontend).**
+   - Next.js route handlers log in through FastAPI and keep the JWT in an `HttpOnly`, `SameSite=Strict` cookie. JavaScript never sees the token, and nothing is stored in `localStorage`.
+   - `/api/backend/*` forwards allow-listed API paths with the bearer token. Mutating requests require a same-origin `Origin` header.
+   - `proxy.ts` redirects signed-out and expired sessions to `/login`. A backend 401 ends the session.
+
+3. **Dashboard.**
+   - Order value, order and customer counts, the monthly order-value chart and recent orders all come from real API data.
+   - Growth is shown as "Not available"; no KPIs are invented.
+   - Order responses gained `order_date` (additive).
+
+4. **Customers, products and orders.**
+   - Full CRUD with validation, server field errors, loading/empty/error states and success toasts.
+   - Orders use customer and product pickers, multi-line items and an estimated total. The server's total is authoritative.
+   - A synchronous submit lock prevents duplicate submissions. The order E2E test found that three clicks in one tick created three orders; the lock fixes that.
+
+5. **Role-based access.**
+   - `GET /auth/me` now also returns the user's name, active roles and permissions from PostgreSQL. The token claims are unchanged.
+   - The UI hides create, edit and delete controls the user's role cannot use, and shows a notice to users without a role.
+   - The backend still enforces every rule.
+
+6. **Quality and UX.**
+   - Added Analytics (real breakdowns only) and Settings (account and permissions) pages, fixing broken sidebar links.
+   - Added a 404 page and an error boundary.
+   - Removed the dead header search box and notification bell.
+   - Pinned `turbopack.root`.
+
+7. **End-to-end harness (`e2e/`).** Headless Chrome via the DevTools Protocol, with no new dependencies. It uses an isolated `nexasales_e2e_test` database and one generated user per role.
+
+### Test Results
+
+- Backend pytest: 584 passed, 0 failed. This includes the new `/auth/me` role and permission tests.
+- TypeScript (`tsc --noEmit`), ESLint and `next build`: passed with no errors.
+- End-to-end, against the production build: 7 suites passed.
+
+  | Suite | Checks |
+  |---|---|
+  | auth | 31 |
+  | dashboard | 22 |
+  | customers | 27 |
+  | products | 28 |
+  | orders | 39 |
+  | rbac | 106 |
+  | ux | 46 |
+
+- The developer database `nexasales_db` was not modified.
+
+### Limitations
+
+- The API has no pagination; lists load all records.
+- There are no category, supplier, analytics-history or profile endpoints.
+- Growth and trend metrics are therefore not shown.
+- Role changes reach the UI on the next page load. The backend applies them immediately.
+
+### Status
+
+Day 12 frontend and backend integration completed.

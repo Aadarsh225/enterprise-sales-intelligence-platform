@@ -1,0 +1,3 @@
+# Generated test-only credentials (see users.py). Never commit.
+users.json
+__pycache__/
