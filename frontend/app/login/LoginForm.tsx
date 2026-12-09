@@ -6,6 +6,7 @@ import { AlertCircle, Info, Loader2, LogIn } from "lucide-react";
 
 import { authApi } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/client";
+import { useSubmitLock } from "@/lib/hooks/useSubmitLock";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -39,11 +40,10 @@ export default function LoginForm() {
   const [password, setPassword] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const { pending: submitting, acquire, release } = useSubmitLock();
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (submitting) return;
 
     const trimmedEmail = email.trim();
     const errors = validate(trimmedEmail, password);
@@ -51,7 +51,7 @@ export default function LoginForm() {
     setError(null);
     if (Object.keys(errors).length > 0) return;
 
-    setSubmitting(true);
+    if (!acquire()) return;
     try {
       await authApi.login(trimmedEmail, password);
       setPassword("");
@@ -64,7 +64,7 @@ export default function LoginForm() {
       } else {
         setError(caught instanceof ApiError ? caught.message : "Sign-in failed. Please try again.");
       }
-      setSubmitting(false);
+      release();
     }
   };
 

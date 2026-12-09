@@ -16,6 +16,7 @@ import { productsApi } from "@/lib/api/products";
 import type { Product, ProductInput } from "@/lib/api/types";
 import { formatCurrency, formatNumber } from "@/lib/format";
 import { useApiData } from "@/lib/hooks/useApiData";
+import { useSubmitLock } from "@/lib/hooks/useSubmitLock";
 
 type Dialog =
   | { kind: "none" }
@@ -29,7 +30,7 @@ function Products() {
   const products = useApiData(productsApi.list);
   const [search, setSearch] = useState("");
   const [dialog, setDialog] = useState<Dialog>({ kind: "none" });
-  const [deleting, setDeleting] = useState(false);
+  const { pending: deleting, acquire: acquireDelete, release: releaseDelete } = useSubmitLock();
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const term = search.trim().toLowerCase();
@@ -60,8 +61,7 @@ function Products() {
   };
 
   const remove = async (product: Product) => {
-    if (deleting) return;
-    setDeleting(true);
+    if (!acquireDelete()) return;
     setDeleteError(null);
     try {
       await productsApi.remove(product.id);
@@ -71,7 +71,7 @@ function Products() {
     } catch (error) {
       setDeleteError(error instanceof ApiError ? error.message : "The product could not be deleted.");
     } finally {
-      setDeleting(false);
+      releaseDelete();
     }
   };
 

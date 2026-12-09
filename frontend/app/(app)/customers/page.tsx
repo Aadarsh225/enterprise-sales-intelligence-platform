@@ -16,6 +16,7 @@ import { customersApi } from "@/lib/api/customers";
 import type { Customer, CustomerInput } from "@/lib/api/types";
 import { customerName } from "@/lib/format";
 import { useApiData } from "@/lib/hooks/useApiData";
+import { useSubmitLock } from "@/lib/hooks/useSubmitLock";
 
 type Dialog =
   | { kind: "none" }
@@ -37,7 +38,7 @@ function Customers() {
   const customers = useApiData(customersApi.list);
   const [search, setSearch] = useState("");
   const [dialog, setDialog] = useState<Dialog>({ kind: "none" });
-  const [deleting, setDeleting] = useState(false);
+  const { pending: deleting, acquire: acquireDelete, release: releaseDelete } = useSubmitLock();
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const term = search.trim().toLowerCase();
@@ -65,8 +66,7 @@ function Customers() {
   };
 
   const remove = async (customer: Customer) => {
-    if (deleting) return;
-    setDeleting(true);
+    if (!acquireDelete()) return;
     setDeleteError(null);
     try {
       await customersApi.remove(customer.id);
@@ -76,7 +76,7 @@ function Customers() {
     } catch (error) {
       setDeleteError(error instanceof ApiError ? error.message : "The customer could not be deleted.");
     } finally {
-      setDeleting(false);
+      releaseDelete();
     }
   };
 

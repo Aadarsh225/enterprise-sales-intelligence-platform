@@ -6,6 +6,7 @@ import { Loader2 } from "lucide-react";
 import Modal from "@/components/ui/Modal";
 import { Button, EMAIL_PATTERN, Field, FormError, inputClass, optional } from "@/components/ui/form";
 import { ApiError } from "@/lib/api/client";
+import { useSubmitLock } from "@/lib/hooks/useSubmitLock";
 import type { Customer, CustomerInput, CustomerType } from "@/lib/api/types";
 
 interface Values {
@@ -68,7 +69,7 @@ export default function CustomerForm({ customer, onSubmit, onClose }: CustomerFo
   const [values, setValues] = useState<Values>(() => initialValues(customer));
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const { pending: submitting, acquire, release } = useSubmitLock();
   const editing = Boolean(customer);
 
   const set = <K extends keyof Values>(key: K, value: Values[K]) => {
@@ -78,13 +79,12 @@ export default function CustomerForm({ customer, onSubmit, onClose }: CustomerFo
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (submitting) return;
     const found = validate(values);
     setErrors(found);
     setFormError(null);
     if (Object.keys(found).length > 0) return;
 
-    setSubmitting(true);
+    if (!acquire()) return;
     try {
       await onSubmit(toInput(values));
     } catch (error) {
@@ -100,7 +100,7 @@ export default function CustomerForm({ customer, onSubmit, onClose }: CustomerFo
       } else {
         setFormError("Something went wrong. Please try again.");
       }
-      setSubmitting(false);
+      release();
     }
   };
 

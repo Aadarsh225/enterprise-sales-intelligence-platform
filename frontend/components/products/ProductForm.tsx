@@ -6,6 +6,7 @@ import { Loader2 } from "lucide-react";
 import Modal from "@/components/ui/Modal";
 import { Button, Field, FormError, inputClass, MONEY_PATTERN, optional, UUID_PATTERN } from "@/components/ui/form";
 import { ApiError } from "@/lib/api/client";
+import { useSubmitLock } from "@/lib/hooks/useSubmitLock";
 import type { Product, ProductInput } from "@/lib/api/types";
 
 const MAX_INT = 2_147_483_647;
@@ -105,7 +106,7 @@ export default function ProductForm({ product, onSubmit, onClose }: ProductFormP
   const [values, setValues] = useState<Values>(() => initialValues(product));
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const { pending: submitting, acquire, release } = useSubmitLock();
   const editing = Boolean(product);
 
   const set = <K extends keyof Values>(key: K, value: Values[K]) => {
@@ -115,13 +116,12 @@ export default function ProductForm({ product, onSubmit, onClose }: ProductFormP
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (submitting) return;
     const found = validate(values);
     setErrors(found);
     setFormError(null);
     if (Object.keys(found).length > 0) return;
 
-    setSubmitting(true);
+    if (!acquire()) return;
     try {
       await onSubmit(toInput(values));
     } catch (error) {
@@ -135,7 +135,7 @@ export default function ProductForm({ product, onSubmit, onClose }: ProductFormP
       } else {
         setFormError("Something went wrong. Please try again.");
       }
-      setSubmitting(false);
+      release();
     }
   };
 
