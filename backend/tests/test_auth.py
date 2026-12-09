@@ -1,13 +1,14 @@
 """Tests for authentication: registration, login, password hashing, JWTs and /auth/me.
 
-Users are stored in memory, so every test starts with an empty user store and
-an ID counter of 1. All credentials below are test-only values. Tokens are
-signed with the secret the application loads from settings; the secret itself
-is never printed or asserted on. The "wrong secret" used for forgery tests is
-a test-only constant, unrelated to any real key.
+Users are stored in the PostgreSQL test database (see conftest.py), which is
+emptied before every test. All credentials below are test-only values. Tokens
+are signed with the secret the application loads from settings; the secret
+itself is never printed or asserted on. The "wrong secret" used for forgery
+tests is a test-only constant, unrelated to any real key.
 """
 import base64
 import json
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -15,8 +16,8 @@ import pytest
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.testclient import TestClient
+from sqlalchemy import func, select
 
-from app.api import auth as auth_module
 from app.core.config import settings
 from app.core.security import (
     create_access_token,
@@ -26,6 +27,7 @@ from app.core.security import (
     verify_password,
 )
 from app.main import app
+from app.models import User
 
 
 AUTH_URL = f"{settings.API_V1_PREFIX}/auth"
@@ -40,7 +42,7 @@ FORGED_SECRET = "test-only-forged-secret-that-is-not-the-real-key-0123456789-abc
 INVALID_TOKEN_DETAIL = "Invalid or expired authentication token"
 BAD_CREDENTIALS_DETAIL = "Invalid email or password"
 
-
+# conftest.py has already pointed the application at the test database.
 client = TestClient(app)
 
 
@@ -48,11 +50,18 @@ client = TestClient(app)
 # Fixtures and helpers
 # --------------------------------------------------------------------------- #
 
-@pytest.fixture(autouse=True)
-def reset_user_storage(monkeypatch):
-    """Give each test an empty user store and a fresh ID counter."""
-    monkeypatch.setattr(auth_module, "users", {})
-    monkeypatch.setattr(auth_module, "next_user_id", 1)
+def user_count(db) -> int:
+    db.expire_all()
+    return db.scalar(select(func.count()).select_from(User))
+
+
+def stored_user(db, email: str = "test.user@example.com") -> User:
+    db.expire_all()
+    return db.scalar(select(User).where(User.email == email))
+
+
+def credentials_for(token: str) -> HTTPAuthorizationCredentials:
+    return HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
 
 
 def registration_payload(**overrides) -> dict:
@@ -113,21 +122,23 @@ def tamper_subject(token: str, new_sub: str) -> str:
 # 1. Registration
 # --------------------------------------------------------------------------- #
 
-def test_register_user_success():
+def test_register_user_success(db):
     response = client.post(REGISTER_URL, json=registration_payload())
 
     assert response.status_code == 201
-    assert response.json() == {
+    body = response.json()
+    user_id = body["data"].pop("id")
+    assert body == {
         "success": True,
         "message": "User registered successfully",
         "data": {
-            "id": 1,
             "first_name": "Test",
             "last_name": "User",
             "email": "test.user@example.com",
             "is_active": True,
         },
     }
+    assert stored_user(db).id == uuid.UUID(user_id)
 
 
 def test_register_response_never_exposes_password_or_hash():
@@ -138,21 +149,32 @@ def test_register_response_never_exposes_password_or_hash():
     assert TEST_PASSWORD not in json.dumps(data)
 
 
-def test_register_stores_argon2_hash_not_plain_password():
+def test_register_stores_argon2_hash_not_plain_password(db):
     register()
 
-    stored = auth_module.users[1]
-    assert "password" not in stored
-    assert stored["password_hash"] != TEST_PASSWORD
-    assert stored["password_hash"].startswith("$argon2")
-    assert verify_password(TEST_PASSWORD, stored["password_hash"]) is True
+    stored = stored_user(db)
+    assert stored.password_hash != TEST_PASSWORD
+    assert stored.password_hash.startswith("$argon2")
+    assert verify_password(TEST_PASSWORD, stored.password_hash) is True
 
 
-def test_register_assigns_sequential_ids():
+def test_register_assigns_distinct_uuid_ids():
     first = register(email="first@example.com")
     second = register(email="second@example.com")
 
-    assert (first["id"], second["id"]) == (1, 2)
+    assert uuid.UUID(first["id"]) != uuid.UUID(second["id"])
+
+
+def test_registered_user_has_no_roles(db):
+    """Registration never grants a role; roles are assigned by an administrator."""
+    registered = register()
+    token = login().json()["data"]["access_token"]
+
+    response = client.get(f"{settings.API_V1_PREFIX}/customers", headers=bearer(token))
+
+    assert response.status_code == 403
+    assert stored_user(db).roles == []
+    assert uuid.UUID(registered["id"])
 
 
 @pytest.mark.parametrize(
@@ -167,18 +189,18 @@ def test_register_assigns_sequential_ids():
         pytest.param({"first_name": "Test", "last_name": "User", "email": "a@example.com"}, id="missing-password"),
     ],
 )
-def test_register_with_invalid_input_returns_422(payload):
+def test_register_with_invalid_input_returns_422(payload, db):
     response = client.post(REGISTER_URL, json=payload)
 
     assert response.status_code == 422
-    assert auth_module.users == {}
+    assert user_count(db) == 0
 
 
 # --------------------------------------------------------------------------- #
 # 2. Duplicate registration
 # --------------------------------------------------------------------------- #
 
-def test_register_duplicate_email_returns_409():
+def test_register_duplicate_email_returns_409(db):
     register()
 
     response = client.post(
@@ -188,7 +210,7 @@ def test_register_duplicate_email_returns_409():
 
     assert response.status_code == 409
     assert response.json()["detail"] == "Email is already registered"
-    assert len(auth_module.users) == 1
+    assert user_count(db) == 1
     # The original account's password still works; it was not overwritten.
     assert login().status_code == 200
 
@@ -247,9 +269,10 @@ def test_login_with_unknown_email_returns_same_401():
     assert response.json()["detail"] == BAD_CREDENTIALS_DETAIL
 
 
-def test_login_inactive_user_returns_403():
+def test_login_inactive_user_returns_403(db):
     register()
-    auth_module.users[1]["is_active"] = False
+    stored_user(db).is_active = False
+    db.commit()
 
     response = login()
 
@@ -404,14 +427,13 @@ def test_me_rejects_expired_token():
 # 10. Missing token subject
 # --------------------------------------------------------------------------- #
 
-def test_get_current_user_rejects_token_without_subject():
+def test_get_current_user_rejects_token_without_subject(db):
     token = encode({"email": "nosub@example.com", "exp": future()})
     # The signature and expiry are valid, so only the missing "sub" can cause the rejection.
     assert "sub" not in verify_access_token(token)
 
-    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
     with pytest.raises(HTTPException) as exc_info:
-        get_current_user(credentials)
+        get_current_user(credentials_for(token), db)
 
     assert exc_info.value.status_code == 401
     assert exc_info.value.detail == INVALID_TOKEN_DETAIL
@@ -438,14 +460,58 @@ def test_me_rejects_token_with_null_subject():
 # 11. /auth/me with a valid token
 # --------------------------------------------------------------------------- #
 
-def test_get_current_user_returns_payload_for_valid_token():
-    token = create_access_token({"sub": "5", "email": "valid@example.com"})
-    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
+def test_get_current_user_returns_payload_for_valid_token(make_user, db):
+    user = make_user(email="valid@example.com")
+    token = create_access_token({"sub": str(user.id), "email": user.email})
 
-    payload = get_current_user(credentials)
+    payload = get_current_user(credentials_for(token), db)
 
-    assert payload["sub"] == "5"
+    assert payload["sub"] == str(user.id)
     assert payload["email"] == "valid@example.com"
+
+
+@pytest.mark.parametrize("subject", ["5", "not-a-uuid", "", "1.5"], ids=["integer-string", "text", "empty", "decimal"])
+def test_get_current_user_rejects_subject_that_is_not_a_uuid(db, subject):
+    token = create_access_token({"sub": subject})
+
+    with pytest.raises(HTTPException) as exc_info:
+        get_current_user(credentials_for(token), db)
+
+    assert exc_info.value.status_code == 401
+
+
+def test_get_current_user_rejects_token_for_unknown_user(db):
+    token = create_access_token({"sub": str(uuid.uuid4())})
+
+    with pytest.raises(HTTPException) as exc_info:
+        get_current_user(credentials_for(token), db)
+
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == INVALID_TOKEN_DETAIL
+
+
+def test_me_rejects_token_of_deleted_user(make_user, db):
+    user = make_user()
+    db.delete(db.get(User, user.id))
+    db.commit()
+
+    response = client.get(ME_URL, headers=user.headers)
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == INVALID_TOKEN_DETAIL
+
+
+def test_me_rejects_token_of_deactivated_user(make_user, db):
+    user = make_user()
+    assert client.get(ME_URL, headers=user.headers).status_code == 200
+
+    db.get(User, user.id).is_active = False
+    db.commit()
+
+    response = client.get(ME_URL, headers=user.headers)
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "User account is inactive"
 
 
 def test_me_with_valid_token_from_login():

@@ -1,13 +1,16 @@
 
-from pwdlib import PasswordHash
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import jwt
-
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pwdlib import PasswordHash
+from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.db.session import get_db
+from app.models.identity import User
 
 
 # Initialize Argon2 password hashing
@@ -69,10 +72,31 @@ def verify_access_token(token: str) -> dict:
         raise ValueError("Invalid token")
 
 
+def _credentials_exception() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid or expired authentication token",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+def parse_user_id(subject) -> uuid.UUID:
+    """Convert a token subject into a user ID, or raise ValueError."""
+    if not isinstance(subject, str):
+        raise ValueError("Token subject must be a string")
+    return uuid.UUID(subject)
+
+
 def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
 ) -> dict:
-    """Extract and verify the authenticated user's JWT."""
+    """Verify the JWT and confirm that it belongs to an existing, active user.
+
+    Returns the token payload. A token is rejected (401) if it is invalid or
+    expired, has no subject, has a subject that is not a user UUID, or refers
+    to a user that no longer exists. A deactivated user gets 403.
+    """
     token = credentials.credentials
 
     try:
@@ -81,11 +105,19 @@ def get_current_user(
         if payload.get("sub") is None:
             raise ValueError("Token payload missing subject")
 
-        return payload
+        user_id = parse_user_id(payload["sub"])
 
     except ValueError:
+        raise _credentials_exception()
+
+    user = db.get(User, user_id)
+    if user is None:
+        raise _credentials_exception()
+
+    if not user.is_active:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired authentication token",
-            headers={"WWW-Authenticate": "Bearer"},
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User account is inactive",
         )
+
+    return payload

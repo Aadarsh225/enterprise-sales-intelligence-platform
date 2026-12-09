@@ -1,21 +1,37 @@
 
+import uuid
+
 from fastapi import Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from app.core.security import get_current_user
+from app.core.security import get_current_user, parse_user_id
+from app.db.session import get_db
+from app.models.identity import Role, UserRole
 
 
-# Temporary role mapping.
-# This will move to PostgreSQL when database integration is implemented.
-USER_ROLES: dict[int, list[str]] = {
-    1: ["ADMIN"],
-}
+def get_user_role_names(db: Session, user_id: uuid.UUID) -> set[str]:
+    """Names of the active roles assigned to a user, read from PostgreSQL."""
+    statement = (
+        select(Role.name)
+        .join(UserRole, UserRole.role_id == Role.id)
+        .where(UserRole.user_id == user_id, Role.is_active.is_(True))
+    )
+    return set(db.scalars(statement))
+
+
+def check_user_role(db: Session, user_id: uuid.UUID, allowed_roles: list[str]) -> bool:
+    return bool(get_user_role_names(db, user_id) & set(allowed_roles))
 
 
 def require_role(*allowed_roles: str):
-    def role_checker(current_user: dict = Depends(get_current_user)):
+    def role_checker(
+        current_user: dict = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ):
         try:
-            user_id = int(current_user["sub"])
-        except (TypeError, ValueError):
+            user_id = parse_user_id(current_user["sub"])
+        except (KeyError, TypeError, ValueError):
             # A validly signed token whose subject is not a user ID must be
             # rejected as an authentication failure, not crash with HTTP 500.
             raise HTTPException(
@@ -24,9 +40,7 @@ def require_role(*allowed_roles: str):
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
-        user_roles = USER_ROLES.get(user_id, [])
-
-        if not any(role in user_roles for role in allowed_roles):
+        if not check_user_role(db, user_id, list(allowed_roles)):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You do not have permission to access this resource",
@@ -35,7 +49,3 @@ def require_role(*allowed_roles: str):
         return current_user
 
     return role_checker
-
-def check_user_role(user_id: int, allowed_roles: list[str]) -> bool:
-    user_roles = USER_ROLES.get(user_id, [])
-    return any(role in user_roles for role in allowed_roles)

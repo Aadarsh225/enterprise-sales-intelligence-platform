@@ -1,4 +1,6 @@
 
+import uuid
+
 from pydantic import BaseModel, EmailStr, Field
 
 
@@ -14,7 +16,7 @@ class UserLogin(BaseModel):
 
 
 class UserResponse(BaseModel):
-    id: int
+    id: uuid.UUID
     first_name: str
     last_name: str
     email: EmailStr

@@ -1,21 +1,31 @@
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
-from app.schemas.user import UserRegister, UserLogin
-from app.schemas.common import APIResponse
 from app.core.security import (
+    create_access_token,
+    get_current_user,
     hash_password,
     verify_password,
-    create_access_token,
 )
-from fastapi import Depends
-from app.core.security import get_current_user
+from app.db.session import get_db
+from app.models.identity import User
+from app.schemas.common import APIResponse
+from app.schemas.user import UserLogin, UserRegister
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
-# Temporary in-memory user storage
-users: dict[int, dict] = {}
-next_user_id = 1
+
+def serialize_user(user: User) -> dict:
+    return {
+        "id": str(user.id),
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+        "email": user.email,
+        "is_active": user.is_active,
+    }
 
 
 @router.post(
@@ -23,55 +33,44 @@ next_user_id = 1
     response_model=APIResponse,
     status_code=status.HTTP_201_CREATED,
 )
-def register_user(user: UserRegister):
-    global next_user_id
+def register_user(user: UserRegister, db: Session = Depends(get_db)):
+    email = str(user.email)
 
-    if any(
-        existing_user["email"] == str(user.email)
-        for existing_user in users.values()
-    ):
+    if db.scalar(select(User.id).where(User.email == email)) is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Email is already registered",
         )
 
-    hashed_password = hash_password(user.password)
+    new_user = User(
+        first_name=user.first_name,
+        last_name=user.last_name,
+        email=email,
+        password_hash=hash_password(user.password),
+        is_active=True,
+    )
+    db.add(new_user)
 
-    new_user = {
-        "id": next_user_id,
-        "first_name": user.first_name,
-        "last_name": user.last_name,
-        "email": str(user.email),
-        "password_hash": hashed_password,
-        "is_active": True,
-    }
-
-    users[next_user_id] = new_user
-    next_user_id += 1
-
-    response_data = {
-        "id": new_user["id"],
-        "first_name": new_user["first_name"],
-        "last_name": new_user["last_name"],
-        "email": new_user["email"],
-        "is_active": new_user["is_active"],
-    }
+    try:
+        db.commit()
+    except IntegrityError:
+        # Two simultaneous registrations with the same email: the unique
+        # constraint rejects the second one.
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Email is already registered",
+        )
 
     return APIResponse(
         message="User registered successfully",
-        data=response_data,
+        data=serialize_user(new_user),
     )
 
 
 @router.post("/login", response_model=APIResponse)
-def login_user(user: UserLogin):
-    existing_user = next(
-        (
-            u for u in users.values()
-            if u["email"] == str(user.email)
-        ),
-        None,
-    )
+def login_user(user: UserLogin, db: Session = Depends(get_db)):
+    existing_user = db.scalar(select(User).where(User.email == str(user.email)))
 
     if not existing_user:
         raise HTTPException(
@@ -81,14 +80,14 @@ def login_user(user: UserLogin):
 
     if not verify_password(
         user.password,
-        existing_user["password_hash"],
+        existing_user.password_hash,
     ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
 
-    if not existing_user["is_active"]:
+    if not existing_user.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User account is inactive",
@@ -96,8 +95,8 @@ def login_user(user: UserLogin):
 
     access_token = create_access_token(
         data={
-            "sub": str(existing_user["id"]),
-            "email": existing_user["email"],
+            "sub": str(existing_user.id),
+            "email": existing_user.email,
         }
     )
 
@@ -106,15 +105,10 @@ def login_user(user: UserLogin):
         data={
             "access_token": access_token,
             "token_type": "bearer",
-            "user": {
-                "id": existing_user["id"],
-                "first_name": existing_user["first_name"],
-                "last_name": existing_user["last_name"],
-                "email": existing_user["email"],
-                "is_active": existing_user["is_active"],
-            },
+            "user": serialize_user(existing_user),
         },
     )
+
 
 @router.get("/me")
 def get_my_profile(
