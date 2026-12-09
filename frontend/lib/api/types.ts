@@ -82,6 +82,8 @@ export interface Order {
   shipping_address: string;
   billing_address: string;
   notes: string | null;
+  /** ISO 8601 timestamp with time zone. */
+  order_date: string | null;
 }
 
 export interface OrderItemInput {

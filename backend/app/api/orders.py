@@ -44,6 +44,7 @@ def serialize_order(order: Order) -> dict:
         "shipping_address": order.shipping_address,
         "billing_address": order.billing_address,
         "notes": order.notes,
+        "order_date": order.order_date.isoformat() if order.order_date else None,
     }
 
 

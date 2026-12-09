@@ -1,5 +1,6 @@
 """Tests for the Order API (/api/v1/orders) backed by PostgreSQL."""
 import uuid
+from datetime import datetime, timezone
 from decimal import Decimal
 
 import pytest
@@ -93,6 +94,9 @@ def test_create_order(client, admin_headers, payload, refs, db):
     assert data["total_amount"] == 56.48
     assert data["shipping_address"] == data_in["shipping_address"]
     assert data["notes"] == "Deliver to reception"
+    order_date = datetime.fromisoformat(data["order_date"])
+    assert order_date.tzinfo is not None
+    assert abs((datetime.now(timezone.utc) - order_date).total_seconds()) < 300
 
     order = stored(db, data["id"])
     assert order.total_amount == Decimal("56.48")

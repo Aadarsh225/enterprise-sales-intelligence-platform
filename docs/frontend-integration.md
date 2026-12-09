@@ -61,8 +61,22 @@ All identifiers are UUID strings.
 | `POST /orders`, `PUT /orders/{id}` | ADMIN, MANAGER, SALES | `customer_id`, `items[{product_id, quantity, unit_price}]` (at least one), `shipping_address`, `billing_address` (≥ 5 chars), optional `notes` |
 | `DELETE /orders/{id}` | ADMIN | |
 
-The backend has no endpoints for categories, suppliers, revenue analytics or
-period-over-period metrics.
+Order responses also include `order_date` (ISO 8601 with time zone), added on
+Day 12 for the dashboard's recent-orders table and monthly chart. The field is
+additive; existing clients are unaffected.
+
+The backend has no endpoints for categories, suppliers, payments, revenue
+analytics or period-over-period metrics. The dashboard therefore shows:
+
+| Widget | Source |
+|---|---|
+| Total Order Value | Sum of `total_amount` over non-cancelled orders (order value, not confirmed revenue) |
+| Total Orders, Total Customers | Counts from `GET /orders` and `GET /customers` |
+| Growth Rate | Marked "Not available" until a period analytics endpoint exists |
+| Order Value Overview chart | Monthly sum of non-cancelled order totals by `order_date` |
+| Recent Orders | The five most recent orders, with customer and product names |
+
+The dashboard loads complete lists; the backend has no pagination yet.
 
 ## 4. Authentication architecture
 
