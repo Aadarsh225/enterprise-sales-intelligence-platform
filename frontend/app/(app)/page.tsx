@@ -8,11 +8,10 @@ import {
   TrendingUp,
 } from "lucide-react";
 
-import Sidebar from "@/components/layout/Sidebar";
-import Header from "@/components/layout/Header";
 import StatCard from "@/components/dashboard/StatCard";
 import RevenueChart from "@/components/dashboard/RevenueChart";
 import RecentOrders from "@/components/dashboard/RecentOrders";
+import SessionGate from "@/components/auth/SessionGate";
 
 const stats = [
   {
@@ -47,13 +46,8 @@ const stats = [
 
 export default function DashboardPage() {
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-slate-50 flex">
-      <Sidebar />
-
-      <main className="flex-1 min-w-0">
-        <Header />
-
-        <div className="p-4 sm:p-6 lg:p-8 space-y-8">
+    <SessionGate>
+    <div className="space-y-8">
           <section>
             <h2 className="text-2xl font-bold text-slate-900">
               Business Overview
@@ -76,8 +70,7 @@ export default function DashboardPage() {
           <section className="w-full min-w-0">
             <RecentOrders />
           </section>
-        </div>
-      </main>
     </div>
+    </SessionGate>
   );
 }
