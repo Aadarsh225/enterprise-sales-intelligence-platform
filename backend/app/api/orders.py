@@ -1,56 +1,139 @@
 
+import uuid
+from decimal import Decimal
+
 from fastapi import APIRouter, Depends, HTTPException
-from app.schemas.order import OrderCreate
-from app.schemas.common import APIResponse
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
+
 from app.core.permissions import require_role
+from app.db.errors import is_foreign_key_violation, money_out, to_money
+from app.db.session import get_db
+from app.models.customers import Customer
+from app.models.products import Product
+from app.models.sales import Order, OrderItem, order_number_seq
+from app.schemas.common import APIResponse
+from app.schemas.order import OrderCreate
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
 
-# Temporary in-memory storage
-orders: dict[int, dict] = {}
-next_order_id = 1
+NOT_FOUND = "Order not found"
+HAS_PAYMENTS = "Order has payments and cannot be deleted"
+# Largest value a NUMERIC(12,2) column can hold.
+MAX_AMOUNT = Decimal("9999999999.99")
+
+
+def serialize_order(order: Order) -> dict:
+    return {
+        "id": str(order.id),
+        "customer_id": str(order.customer_id),
+        "order_number": order.order_number,
+        "status": order.order_status,
+        "items": [
+            {
+                "id": str(item.id),
+                "product_id": str(item.product_id),
+                "quantity": item.quantity,
+                "unit_price": money_out(item.unit_price),
+                "subtotal": money_out(item.line_total),
+            }
+            for item in order.items
+        ],
+        "total_amount": money_out(order.total_amount),
+        "shipping_address": order.shipping_address,
+        "billing_address": order.billing_address,
+        "notes": order.notes,
+    }
+
+
+def _load(db: Session, order_id: uuid.UUID) -> Order:
+    order = db.scalar(
+        select(Order).options(selectinload(Order.items)).where(Order.id == order_id)
+    )
+    if order is None:
+        raise HTTPException(status_code=404, detail=NOT_FOUND)
+    return order
+
+
+def _validate_references(db: Session, data: OrderCreate) -> None:
+    if db.get(Customer, data.customer_id) is None:
+        raise HTTPException(status_code=404, detail="Customer not found")
+
+    requested = {item.product_id for item in data.items}
+    found = set(db.scalars(select(Product.id).where(Product.id.in_(requested))))
+    missing = sorted(str(product_id) for product_id in requested - found)
+    if missing:
+        raise HTTPException(status_code=404, detail=f"Product not found: {', '.join(missing)}")
+
+
+def _build_items(data: OrderCreate) -> tuple[list[OrderItem], Decimal]:
+    """Create the order lines and the order total, using exact decimal maths."""
+    items = []
+    total = Decimal("0")
+    for position, item in enumerate(data.items, start=1):
+        line_total = to_money(item.quantity * item.unit_price)
+        total += line_total
+        items.append(
+            OrderItem(
+                position=position,
+                product_id=item.product_id,
+                quantity=item.quantity,
+                unit_price=item.unit_price,
+                discount_amount=Decimal("0"),
+                line_total=line_total,
+            )
+        )
+
+    total = to_money(total)
+    if max([total] + [i.line_total for i in items]) > MAX_AMOUNT:
+        raise HTTPException(status_code=422, detail="Order amount exceeds the maximum supported value")
+    return items, total
+
+
+def _apply_totals(order: Order, total: Decimal) -> None:
+    order.subtotal = total
+    order.discount_amount = Decimal("0")
+    order.tax_amount = Decimal("0")
+    order.total_amount = total
 
 
 @router.post("", response_model=APIResponse, status_code=201)
 def create_order(
     order: OrderCreate,
     current_user: dict = Depends(require_role("ADMIN", "MANAGER", "SALES")),
+    db: Session = Depends(get_db),
 ):
-    global next_order_id
+    _validate_references(db, order)
+    items, total = _build_items(order)
 
-    order_items = []
-    total_amount = 0.0
+    sequence_number = db.execute(order_number_seq.next_value()).scalar_one()
+    new_order = Order(
+        order_number=f"ORD-{sequence_number:05d}",
+        customer_id=order.customer_id,
+        order_status="PENDING",
+        shipping_address=order.shipping_address,
+        billing_address=order.billing_address,
+        notes=order.notes,
+        items=items,
+    )
+    _apply_totals(new_order, total)
+    db.add(new_order)
 
-    for index, item in enumerate(order.items, start=1):
-        subtotal = round(item.quantity * item.unit_price, 2)
-        total_amount += subtotal
-
-        order_items.append({
-            "id": index,
-            "product_id": item.product_id,
-            "quantity": item.quantity,
-            "unit_price": item.unit_price,
-            "subtotal": subtotal,
-        })
-
-    new_order = {
-        "id": next_order_id,
-        "customer_id": order.customer_id,
-        "order_number": f"ORD-{next_order_id:05d}",
-        "status": "PENDING",
-        "items": order_items,
-        "total_amount": round(total_amount, 2),
-        "shipping_address": order.shipping_address,
-        "billing_address": order.billing_address,
-        "notes": order.notes,
-    }
-
-    orders[next_order_id] = new_order
-    next_order_id += 1
+    # The order and all of its items are written in a single transaction:
+    # either everything is stored or nothing is.
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if is_foreign_key_violation(exc):
+            # A customer or product was deleted after it was validated.
+            raise HTTPException(status_code=409, detail="Order references a customer or product that no longer exists")
+        raise
 
     return APIResponse(
         message="Order created successfully",
-        data=new_order,
+        data=serialize_order(new_order),
     )
 
 
@@ -59,97 +142,90 @@ def get_orders(
     current_user: dict = Depends(
         require_role("ADMIN", "MANAGER", "SALES", "ANALYST")
     ),
+    db: Session = Depends(get_db),
 ):
+    orders = db.scalars(
+        select(Order).options(selectinload(Order.items)).order_by(Order.order_date, Order.order_number)
+    )
     return APIResponse(
         message="Orders retrieved successfully",
-        data=list(orders.values()),
+        data=[serialize_order(o) for o in orders],
     )
 
 
 @router.get("/{order_id}", response_model=APIResponse)
 def get_order(
-    order_id: int,
+    order_id: uuid.UUID,
     current_user: dict = Depends(
         require_role("ADMIN", "MANAGER", "SALES", "ANALYST")
     ),
+    db: Session = Depends(get_db),
 ):
-    order = orders.get(order_id)
-
-    if not order:
-        raise HTTPException(
-            status_code=404,
-            detail="Order not found",
-        )
-
     return APIResponse(
         message="Order retrieved successfully",
-        data=order,
+        data=serialize_order(_load(db, order_id)),
     )
 
 
 @router.put("/{order_id}", response_model=APIResponse)
 def update_order(
-    order_id: int,
+    order_id: uuid.UUID,
     order: OrderCreate,
     current_user: dict = Depends(
         require_role("ADMIN", "MANAGER", "SALES")
     ),
+    db: Session = Depends(get_db),
 ):
-    if order_id not in orders:
-        raise HTTPException(
-            status_code=404,
-            detail="Order not found",
-        )
+    existing = _load(db, order_id)
+    _validate_references(db, order)
+    items, total = _build_items(order)
 
-    order_items = []
-    total_amount = 0.0
+    # order_number and status are server-managed and are preserved.
+    existing.customer_id = order.customer_id
+    existing.shipping_address = order.shipping_address
+    existing.billing_address = order.billing_address
+    existing.notes = order.notes
+    existing.items.clear()
+    # Remove the old lines before inserting the new ones, in the same transaction.
+    db.flush()
+    existing.items.extend(items)
+    _apply_totals(existing, total)
 
-    for index, item in enumerate(order.items, start=1):
-        subtotal = round(item.quantity * item.unit_price, 2)
-        total_amount += subtotal
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if is_foreign_key_violation(exc):
+            raise HTTPException(status_code=409, detail="Order references a customer or product that no longer exists")
+        raise
 
-        order_items.append({
-            "id": index,
-            "product_id": item.product_id,
-            "quantity": item.quantity,
-            "unit_price": item.unit_price,
-            "subtotal": subtotal,
-        })
-
-    updated_order = {
-        "id": order_id,
-        "customer_id": order.customer_id,
-        "order_number": orders[order_id]["order_number"],
-        "status": orders[order_id]["status"],
-        "items": order_items,
-        "total_amount": round(total_amount, 2),
-        "shipping_address": order.shipping_address,
-        "billing_address": order.billing_address,
-        "notes": order.notes,
-    }
-
-    orders[order_id] = updated_order
-
+    db.refresh(existing)
     return APIResponse(
         message="Order updated successfully",
-        data=updated_order,
+        data=serialize_order(existing),
     )
 
 
 @router.delete("/{order_id}", response_model=APIResponse)
 def delete_order(
-    order_id: int,
+    order_id: uuid.UUID,
     current_user: dict = Depends(require_role("ADMIN")),
+    db: Session = Depends(get_db),
 ):
-    if order_id not in orders:
-        raise HTTPException(
-            status_code=404,
-            detail="Order not found",
-        )
+    order = _load(db, order_id)
+    deleted = serialize_order(order)
 
-    deleted_order = orders.pop(order_id)
+    # Order items are deleted with the order (ON DELETE CASCADE).
+    db.delete(order)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if is_foreign_key_violation(exc):
+            raise HTTPException(status_code=409, detail=HAS_PAYMENTS)
+        raise
 
     return APIResponse(
         message="Order deleted successfully",
-        data=deleted_order,
+        data=deleted,
     )

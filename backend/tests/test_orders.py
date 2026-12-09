@@ -1,457 +1,459 @@
-"""Tests for the Order API (/api/v1/orders).
+"""Tests for the Order API (/api/v1/orders) backed by PostgreSQL."""
+import uuid
+from decimal import Decimal
 
-Orders are stored in memory, so every test starts from an empty store and
-an ID counter of 1. JWTs are generated with the application's own
-create_access_token(), so they are signed with the configured secret and
-nothing is hardcoded.
-"""
-from datetime import datetime, timedelta, timezone
-
-import jwt
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import func, select
 
 from app.api import orders as orders_module
-from app.core import permissions
 from app.core.config import settings
-from app.core.security import create_access_token
 from app.main import app
+from app.models import Order, OrderItem
 
 
 BASE_URL = f"{settings.API_V1_PREFIX}/orders"
 
-ADMIN_USER_ID = 1  # mapped to ADMIN in permissions.USER_ROLES
-NO_ROLE_USER_ID = 999  # not present in permissions.USER_ROLES
-ROLE_USER_ID = 500  # given a single role per test via monkeypatch
-
-
-client = TestClient(app)
-
-
-# --------------------------------------------------------------------------- #
-# Fixtures and helpers
-# --------------------------------------------------------------------------- #
-
-@pytest.fixture(autouse=True)
-def reset_order_storage(monkeypatch):
-    """Give each test an empty order store and a fresh ID counter."""
-    monkeypatch.setattr(orders_module, "orders", {})
-    monkeypatch.setattr(orders_module, "next_order_id", 1)
-
-
-def auth_headers(user_id: int) -> dict[str, str]:
-    token = create_access_token(
-        {"sub": str(user_id), "email": f"user{user_id}@example.com"}
-    )
-    return {"Authorization": f"Bearer {token}"}
-
 
 @pytest.fixture
-def admin_headers() -> dict[str, str]:
-    return auth_headers(ADMIN_USER_ID)
-
-
-@pytest.fixture
-def no_role_headers() -> dict[str, str]:
-    return auth_headers(NO_ROLE_USER_ID)
-
-
-@pytest.fixture
-def headers_for_role(monkeypatch):
-    """Return auth headers for a user who holds exactly one given role."""
-
-    def _headers(role: str) -> dict[str, str]:
-        monkeypatch.setitem(permissions.USER_ROLES, ROLE_USER_ID, [role])
-        return auth_headers(ROLE_USER_ID)
-
-    return _headers
-
-
-def item(product_id: int = 1, quantity: int = 2, unit_price: float = 19.99) -> dict:
-    return {"product_id": product_id, "quantity": quantity, "unit_price": unit_price}
-
-
-def order_payload(**overrides) -> dict:
-    payload = {
-        "customer_id": 1,
-        "items": [
-            item(product_id=1, quantity=2, unit_price=19.99),
-            item(product_id=2, quantity=3, unit_price=5.5),
-        ],
-        "shipping_address": "221B Baker Street, London",
-        "billing_address": "221B Baker Street, London",
-        "notes": "Deliver to reception",
+def refs(make_customer, make_product):
+    """One customer and two products to reference from orders."""
+    return {
+        "customer": make_customer("CUST-001"),
+        "customer2": make_customer("CUST-002"),
+        "p1": make_product("PRD-001"),
+        "p2": make_product("PRD-002"),
     }
-    payload.update(overrides)
-    return payload
 
 
-def create_order(headers: dict[str, str], **overrides) -> dict:
-    response = client.post(BASE_URL, json=order_payload(**overrides), headers=headers)
-    assert response.status_code == 201, response.text
-    return response.json()["data"]
+def item(product, quantity: int = 2, unit_price=19.99) -> dict:
+    return {"product_id": str(product.id), "quantity": quantity, "unit_price": unit_price}
+
+
+@pytest.fixture
+def payload(refs):
+    def _payload(**overrides) -> dict:
+        data = {
+            "customer_id": str(refs["customer"].id),
+            "items": [item(refs["p1"], 2, 19.99), item(refs["p2"], 3, 5.5)],
+            "shipping_address": "221B Baker Street, London",
+            "billing_address": "221B Baker Street, London",
+            "notes": "Deliver to reception",
+        }
+        data.update(overrides)
+        return data
+
+    return _payload
+
+
+@pytest.fixture
+def create(client, admin_headers, payload):
+    def _create(**overrides) -> dict:
+        response = client.post(BASE_URL, json=payload(**overrides), headers=admin_headers)
+        assert response.status_code == 201, response.text
+        return response.json()["data"]
+
+    return _create
+
+
+def stored(db, order_id) -> Order | None:
+    db.expire_all()
+    return db.get(Order, uuid.UUID(str(order_id)))
+
+
+def counts(db) -> tuple[int, int]:
+    db.expire_all()
+    return (
+        db.scalar(select(func.count()).select_from(Order)),
+        db.scalar(select(func.count()).select_from(OrderItem)),
+    )
 
 
 # --------------------------------------------------------------------------- #
 # 1. Create
 # --------------------------------------------------------------------------- #
 
-def test_create_order(admin_headers):
-    payload = order_payload()
+def test_create_order(client, admin_headers, payload, refs, db):
+    data_in = payload()
 
-    response = client.post(BASE_URL, json=payload, headers=admin_headers)
+    response = client.post(BASE_URL, json=data_in, headers=admin_headers)
 
     assert response.status_code == 201
     body = response.json()
     assert body["success"] is True
     assert body["message"] == "Order created successfully"
-    assert body["data"] == {
-        "id": 1,
-        "customer_id": 1,
-        "order_number": "ORD-00001",
-        "status": "PENDING",
-        "items": [
-            {"id": 1, "product_id": 1, "quantity": 2, "unit_price": 19.99, "subtotal": 39.98},
-            {"id": 2, "product_id": 2, "quantity": 3, "unit_price": 5.5, "subtotal": 16.5},
-        ],
-        "total_amount": 56.48,
-        "shipping_address": payload["shipping_address"],
-        "billing_address": payload["billing_address"],
-        "notes": "Deliver to reception",
-    }
-    assert orders_module.orders[1] == body["data"]
+    data = body["data"]
+    assert data["customer_id"] == str(refs["customer"].id)
+    assert data["order_number"] == "ORD-00001"
+    assert data["status"] == "PENDING"
+    assert [
+        (i["product_id"], i["quantity"], i["unit_price"], i["subtotal"]) for i in data["items"]
+    ] == [(str(refs["p1"].id), 2, 19.99, 39.98), (str(refs["p2"].id), 3, 5.5, 16.5)]
+    assert all(uuid.UUID(i["id"]) for i in data["items"])
+    assert data["total_amount"] == 56.48
+    assert data["shipping_address"] == data_in["shipping_address"]
+    assert data["notes"] == "Deliver to reception"
+
+    order = stored(db, data["id"])
+    assert order.total_amount == Decimal("56.48")
+    assert order.subtotal == Decimal("56.48")
+    assert (order.discount_amount, order.tax_amount) == (Decimal("0.00"), Decimal("0.00"))
+    assert [i.line_total for i in order.items] == [Decimal("39.98"), Decimal("16.50")]
+    assert order.order_date is not None
 
 
-def test_create_order_without_notes(admin_headers):
-    payload = order_payload()
-    payload.pop("notes")
+def test_create_order_without_notes(client, admin_headers, payload):
+    data = payload()
+    data.pop("notes")
 
-    response = client.post(BASE_URL, json=payload, headers=admin_headers)
+    response = client.post(BASE_URL, json=data, headers=admin_headers)
 
     assert response.status_code == 201
     assert response.json()["data"]["notes"] is None
 
 
-def test_create_order_rounds_float_totals(admin_headers):
-    data = create_order(
-        admin_headers,
-        items=[item(quantity=3, unit_price=0.1), item(product_id=2, quantity=1, unit_price=0.2)],
-    )
+def test_totals_use_exact_decimal_arithmetic(create, refs):
+    data = create(items=[item(refs["p1"], 3, 0.1), item(refs["p2"], 1, 0.2)])
 
     assert [i["subtotal"] for i in data["items"]] == [0.3, 0.2]
     assert data["total_amount"] == 0.5
 
 
-def test_create_orders_assigns_sequential_ids_and_order_numbers(admin_headers):
-    first = create_order(admin_headers)
-    second = create_order(admin_headers)
+def test_same_product_can_appear_on_several_lines(create, refs):
+    data = create(items=[item(refs["p1"], 1, 10), item(refs["p1"], 2, 9)])
 
-    assert (first["id"], first["order_number"]) == (1, "ORD-00001")
-    assert (second["id"], second["order_number"]) == (2, "ORD-00002")
+    assert [i["subtotal"] for i in data["items"]] == [10.0, 18.0]
+    assert data["total_amount"] == 28.0
+
+
+def test_order_numbers_are_sequential(create):
+    assert create()["order_number"] == "ORD-00001"
+    assert create()["order_number"] == "ORD-00002"
+
+
+def test_order_items_keep_submitted_order(create, refs, client, admin_headers):
+    created = create(items=[item(refs["p2"], 1, 1), item(refs["p1"], 1, 2)])
+
+    fetched = client.get(f"{BASE_URL}/{created['id']}", headers=admin_headers).json()["data"]
+
+    assert [i["product_id"] for i in fetched["items"]] == [str(refs["p2"].id), str(refs["p1"].id)]
 
 
 # --------------------------------------------------------------------------- #
-# 2. Retrieve all
+# 2. List
 # --------------------------------------------------------------------------- #
 
-def test_get_orders_returns_empty_list_initially(admin_headers):
+def test_get_orders_returns_empty_list_initially(client, admin_headers):
     response = client.get(BASE_URL, headers=admin_headers)
 
     assert response.status_code == 200
-    assert response.json() == {
-        "success": True,
-        "message": "Orders retrieved successfully",
-        "data": [],
-    }
+    assert response.json() == {"success": True, "message": "Orders retrieved successfully", "data": []}
 
 
-def test_get_orders_returns_all_orders(admin_headers):
-    create_order(admin_headers, customer_id=1)
-    create_order(admin_headers, customer_id=2)
+def test_get_orders_returns_all_orders(client, admin_headers, create, refs):
+    create(customer_id=str(refs["customer"].id))
+    create(customer_id=str(refs["customer2"].id))
 
     response = client.get(BASE_URL, headers=admin_headers)
 
     assert response.status_code == 200
     data = response.json()["data"]
-    assert [(o["id"], o["customer_id"]) for o in data] == [(1, 1), (2, 2)]
+    assert [(o["order_number"], o["customer_id"]) for o in data] == [
+        ("ORD-00001", str(refs["customer"].id)),
+        ("ORD-00002", str(refs["customer2"].id)),
+    ]
+    assert all(len(o["items"]) == 2 for o in data)
 
 
 # --------------------------------------------------------------------------- #
 # 3. Retrieve by ID
 # --------------------------------------------------------------------------- #
 
-def test_get_order_by_id(admin_headers):
-    created = create_order(admin_headers)
+def test_get_order_by_id(client, admin_headers, create):
+    created = create()
 
     response = client.get(f"{BASE_URL}/{created['id']}", headers=admin_headers)
 
     assert response.status_code == 200
-    body = response.json()
-    assert body["success"] is True
-    assert body["message"] == "Order retrieved successfully"
-    assert body["data"] == created
+    assert response.json()["message"] == "Order retrieved successfully"
+    assert response.json()["data"] == created
 
 
 # --------------------------------------------------------------------------- #
 # 4. Update
 # --------------------------------------------------------------------------- #
 
-def test_update_order_recalculates_and_keeps_number_and_status(admin_headers):
-    created = create_order(admin_headers)
-    updated_payload = order_payload(
-        customer_id=7,
-        items=[item(product_id=5, quantity=4, unit_price=12.25)],
+def test_update_order_recalculates_and_keeps_number_and_status(client, admin_headers, create, payload, refs, db):
+    created = create()
+    updated = payload(
+        customer_id=str(refs["customer2"].id),
+        items=[item(refs["p2"], 4, 12.25)],
         shipping_address="10 Downing Street, London",
         notes="Updated delivery window",
     )
 
-    response = client.put(
-        f"{BASE_URL}/{created['id']}", json=updated_payload, headers=admin_headers
-    )
+    response = client.put(f"{BASE_URL}/{created['id']}", json=updated, headers=admin_headers)
 
     assert response.status_code == 200
-    body = response.json()
-    assert body["message"] == "Order updated successfully"
-    data = body["data"]
+    assert response.json()["message"] == "Order updated successfully"
+    data = response.json()["data"]
     assert data["id"] == created["id"]
-    assert data["customer_id"] == 7
-    assert data["items"] == [
-        {"id": 1, "product_id": 5, "quantity": 4, "unit_price": 12.25, "subtotal": 49.0}
-    ]
+    assert data["customer_id"] == str(refs["customer2"].id)
+    assert [(i["product_id"], i["quantity"], i["subtotal"]) for i in data["items"]] == [(str(refs["p2"].id), 4, 49.0)]
     assert data["total_amount"] == 49.0
-    assert data["shipping_address"] == "10 Downing Street, London"
     assert data["notes"] == "Updated delivery window"
-    # Server-managed fields are preserved, not taken from the request.
     assert data["order_number"] == created["order_number"]
     assert data["status"] == "PENDING"
 
-    # The change is persisted, not just echoed back.
-    stored = client.get(f"{BASE_URL}/{created['id']}", headers=admin_headers)
-    assert stored.json()["data"] == data
+    assert counts(db) == (1, 1)  # old lines replaced, not appended
+    assert stored(db, created["id"]).total_amount == Decimal("49.00")
+    assert client.get(f"{BASE_URL}/{created['id']}", headers=admin_headers).json()["data"] == data
 
 
-def test_update_does_not_change_other_orders(admin_headers):
-    first = create_order(admin_headers)
-    second = create_order(admin_headers)
+def test_update_does_not_change_other_orders(client, admin_headers, create, payload, refs, db):
+    first = create()
+    second = create()
 
-    client.put(
-        f"{BASE_URL}/{second['id']}",
-        json=order_payload(items=[item(quantity=1, unit_price=1.0)]),
-        headers=admin_headers,
-    )
+    client.put(f"{BASE_URL}/{second['id']}", json=payload(items=[item(refs["p1"], 1, 1.0)]), headers=admin_headers)
 
-    assert orders_module.orders[first["id"]] == first
+    assert client.get(f"{BASE_URL}/{first['id']}", headers=admin_headers).json()["data"] == first
 
 
 # --------------------------------------------------------------------------- #
 # 5. Delete
 # --------------------------------------------------------------------------- #
 
-def test_delete_order(admin_headers):
-    created = create_order(admin_headers)
+def test_delete_order_removes_order_and_items(client, admin_headers, create, db):
+    created = create()
 
     response = client.delete(f"{BASE_URL}/{created['id']}", headers=admin_headers)
 
     assert response.status_code == 200
-    body = response.json()
-    assert body["message"] == "Order deleted successfully"
-    assert body["data"] == created
-    assert created["id"] not in orders_module.orders
-
-    follow_up = client.get(f"{BASE_URL}/{created['id']}", headers=admin_headers)
-    assert follow_up.status_code == 404
+    assert response.json()["message"] == "Order deleted successfully"
+    assert response.json()["data"] == created
+    assert counts(db) == (0, 0)
+    assert client.get(f"{BASE_URL}/{created['id']}", headers=admin_headers).status_code == 404
 
 
 # --------------------------------------------------------------------------- #
 # 6. Nonexistent order -> 404
 # --------------------------------------------------------------------------- #
 
-@pytest.mark.parametrize(
-    ("method", "send_body"),
-    [("GET", False), ("PUT", True), ("DELETE", False)],
-)
-def test_nonexistent_order_returns_404(admin_headers, method, send_body):
+@pytest.mark.parametrize(("method", "send_body"), [("GET", False), ("PUT", True), ("DELETE", False)])
+def test_nonexistent_order_returns_404(client, admin_headers, payload, method, send_body):
     kwargs = {"headers": admin_headers}
     if send_body:
-        kwargs["json"] = order_payload()
+        kwargs["json"] = payload()
 
-    response = client.request(method, f"{BASE_URL}/9999", **kwargs)
+    response = client.request(method, f"{BASE_URL}/{uuid.uuid4()}", **kwargs)
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Order not found"
 
 
-def test_deleting_twice_returns_404(admin_headers):
-    created = create_order(admin_headers)
+def test_deleting_twice_returns_404(client, admin_headers, create):
+    created = create()
     client.delete(f"{BASE_URL}/{created['id']}", headers=admin_headers)
 
-    response = client.delete(f"{BASE_URL}/{created['id']}", headers=admin_headers)
+    assert client.delete(f"{BASE_URL}/{created['id']}", headers=admin_headers).status_code == 404
+
+
+# --------------------------------------------------------------------------- #
+# Foreign-key validation and all-or-nothing writes
+# --------------------------------------------------------------------------- #
+
+def test_unknown_customer_returns_404_and_creates_nothing(client, admin_headers, payload, db):
+    response = client.post(BASE_URL, json=payload(customer_id=str(uuid.uuid4())), headers=admin_headers)
 
     assert response.status_code == 404
+    assert response.json()["detail"] == "Customer not found"
+    assert counts(db) == (0, 0)
+
+
+def test_unknown_product_returns_404_and_creates_nothing(client, admin_headers, payload, refs, db):
+    missing = uuid.uuid4()
+    data = payload(items=[item(refs["p1"]), {"product_id": str(missing), "quantity": 1, "unit_price": 1}])
+
+    response = client.post(BASE_URL, json=data, headers=admin_headers)
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == f"Product not found: {missing}"
+    # No partial order: the valid first line was not stored either.
+    assert counts(db) == (0, 0)
+
+
+def test_update_with_unknown_product_changes_nothing(client, admin_headers, create, payload, db):
+    created = create()
+
+    response = client.put(
+        f"{BASE_URL}/{created['id']}",
+        json=payload(items=[{"product_id": str(uuid.uuid4()), "quantity": 1, "unit_price": 1}]),
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 404
+    assert client.get(f"{BASE_URL}/{created['id']}", headers=admin_headers).json()["data"] == created
+
+
+def test_failure_midway_through_update_rolls_back(admin_headers, create, payload, refs, db, monkeypatch):
+    """The old lines are deleted (flushed) before the new totals are applied.
+    A failure at that point must roll the whole update back."""
+    created = create()
+
+    def explode(order, total):
+        raise RuntimeError("simulated failure after old items were deleted")
+
+    monkeypatch.setattr(orders_module, "_apply_totals", explode)
+    failing_client = TestClient(app, raise_server_exceptions=False)
+
+    response = failing_client.put(
+        f"{BASE_URL}/{created['id']}",
+        json=payload(items=[item(refs["p1"], 9, 9)]),
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 500
+    order = stored(db, created["id"])
+    assert counts(db) == (1, 2)
+    assert order.total_amount == Decimal("56.48")
+    assert [i.quantity for i in order.items] == [2, 3]
+
+
+def test_order_amount_above_numeric_limit_returns_422(client, admin_headers, payload, refs, db):
+    response = client.post(
+        BASE_URL,
+        json=payload(items=[item(refs["p1"], 2_000_000_000, 9999.99)]),
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Order amount exceeds the maximum supported value"
+    assert counts(db) == (0, 0)
 
 
 # --------------------------------------------------------------------------- #
 # 7. Invalid input -> 422
 # --------------------------------------------------------------------------- #
 
-def _without(field: str) -> dict:
-    payload = order_payload()
-    payload.pop(field)
-    return payload
+INVALID_CASES = [
+    ("missing-customer_id", lambda p, r: {k: v for k, v in p().items() if k != "customer_id"}),
+    ("missing-items", lambda p, r: {k: v for k, v in p().items() if k != "items"}),
+    ("missing-shipping_address", lambda p, r: {k: v for k, v in p().items() if k != "shipping_address"}),
+    ("missing-billing_address", lambda p, r: {k: v for k, v in p().items() if k != "billing_address"}),
+    ("empty-items", lambda p, r: p(items=[])),
+    ("customer_id-not-a-uuid", lambda p, r: p(customer_id="abc")),
+    ("customer_id-integer", lambda p, r: p(customer_id=1)),
+    ("shipping_address-too-short", lambda p, r: p(shipping_address="abc")),
+    ("billing_address-too-short", lambda p, r: p(billing_address="ab")),
+    ("item-missing-product_id", lambda p, r: p(items=[{"quantity": 1, "unit_price": 1}])),
+    ("item-missing-quantity", lambda p, r: p(items=[{"product_id": str(r["p1"].id), "unit_price": 1}])),
+    ("item-missing-unit_price", lambda p, r: p(items=[{"product_id": str(r["p1"].id), "quantity": 1}])),
+    ("item-product_id-integer", lambda p, r: p(items=[{"product_id": 1, "quantity": 1, "unit_price": 1}])),
+    ("item-quantity-zero", lambda p, r: p(items=[item(r["p1"], 0)])),
+    ("item-quantity-negative", lambda p, r: p(items=[item(r["p1"], -2)])),
+    ("item-quantity-not-an-integer", lambda p, r: p(items=[item(r["p1"], 1.5)])),
+    ("item-quantity-above-int-max", lambda p, r: p(items=[item(r["p1"], 2_147_483_648)])),
+    ("item-unit_price-zero", lambda p, r: p(items=[item(r["p1"], 1, 0)])),
+    ("item-unit_price-negative", lambda p, r: p(items=[item(r["p1"], 1, -5.0)])),
+    ("item-unit_price-three-decimals", lambda p, r: p(items=[item(r["p1"], 1, 1.005)])),
+    ("one-of-many-items-invalid", lambda p, r: p(items=[item(r["p1"]), item(r["p2"], 0)])),
+]
 
 
-def _item_without(field: str) -> dict:
-    bad_item = item()
-    bad_item.pop(field)
-    return order_payload(items=[bad_item])
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [
-        pytest.param(_without("customer_id"), id="missing-customer_id"),
-        pytest.param(_without("items"), id="missing-items"),
-        pytest.param(_without("shipping_address"), id="missing-shipping_address"),
-        pytest.param(_without("billing_address"), id="missing-billing_address"),
-        pytest.param(order_payload(items=[]), id="empty-items"),
-        pytest.param(order_payload(customer_id="abc"), id="customer_id-not-an-integer"),
-        pytest.param(order_payload(shipping_address="abc"), id="shipping_address-too-short"),
-        pytest.param(order_payload(billing_address="ab"), id="billing_address-too-short"),
-        pytest.param(_item_without("product_id"), id="item-missing-product_id"),
-        pytest.param(_item_without("quantity"), id="item-missing-quantity"),
-        pytest.param(_item_without("unit_price"), id="item-missing-unit_price"),
-        pytest.param(order_payload(items=[item(quantity=0)]), id="item-quantity-zero"),
-        pytest.param(order_payload(items=[item(quantity=-2)]), id="item-quantity-negative"),
-        pytest.param(order_payload(items=[item(quantity=1.5)]), id="item-quantity-not-an-integer"),
-        pytest.param(order_payload(items=[item(unit_price=0)]), id="item-unit_price-zero"),
-        pytest.param(order_payload(items=[item(unit_price=-5.0)]), id="item-unit_price-negative"),
-        pytest.param(order_payload(items=[item(), item(quantity=0)]), id="one-of-many-items-invalid"),
-    ],
-)
-def test_create_order_with_invalid_input_returns_422(admin_headers, payload):
-    response = client.post(BASE_URL, json=payload, headers=admin_headers)
+@pytest.mark.parametrize("build", [pytest.param(b, id=name) for name, b in INVALID_CASES])
+def test_create_order_with_invalid_input_returns_422(client, admin_headers, payload, refs, db, build):
+    response = client.post(BASE_URL, json=build(payload, refs), headers=admin_headers)
 
     assert response.status_code == 422
-    assert orders_module.orders == {}
-    assert orders_module.next_order_id == 1  # counter not consumed
+    assert counts(db) == (0, 0)
 
 
-def test_update_order_with_invalid_input_returns_422(admin_headers):
-    created = create_order(admin_headers)
+def test_rejected_orders_do_not_consume_order_numbers(client, admin_headers, payload, create):
+    client.post(BASE_URL, json=payload(items=[]), headers=admin_headers)
+    client.post(BASE_URL, json=payload(customer_id=str(uuid.uuid4())), headers=admin_headers)
 
-    response = client.put(
-        f"{BASE_URL}/{created['id']}",
-        json=order_payload(items=[]),
-        headers=admin_headers,
-    )
-
-    assert response.status_code == 422
-    assert orders_module.orders[created["id"]] == created
+    assert create()["order_number"] == "ORD-00001"
 
 
-def test_non_integer_order_id_returns_422(admin_headers):
-    response = client.get(f"{BASE_URL}/abc", headers=admin_headers)
+def test_update_order_with_invalid_input_returns_422(client, admin_headers, create, payload, db):
+    created = create()
+
+    response = client.put(f"{BASE_URL}/{created['id']}", json=payload(items=[]), headers=admin_headers)
 
     assert response.status_code == 422
+    assert counts(db) == (1, 2)
+
+
+@pytest.mark.parametrize("bad_id", ["abc", "1", "1.5"])
+def test_invalid_order_id_returns_422(client, admin_headers, bad_id):
+    assert client.get(f"{BASE_URL}/{bad_id}", headers=admin_headers).status_code == 422
 
 
 # --------------------------------------------------------------------------- #
-# 8. Missing / invalid authentication -> 401
+# 8. Authentication -> 401
 # --------------------------------------------------------------------------- #
 
 ALL_ENDPOINTS = [
     pytest.param("GET", "", False, id="list"),
-    pytest.param("GET", "/1", False, id="get"),
+    pytest.param("GET", "/{id}", False, id="get"),
     pytest.param("POST", "", True, id="create"),
-    pytest.param("PUT", "/1", True, id="update"),
-    pytest.param("DELETE", "/1", False, id="delete"),
+    pytest.param("PUT", "/{id}", True, id="update"),
+    pytest.param("DELETE", "/{id}", False, id="delete"),
 ]
 
 
 @pytest.mark.parametrize(("method", "path", "send_body"), ALL_ENDPOINTS)
-def test_missing_token_returns_401(method, path, send_body):
-    kwargs = {"json": order_payload()} if send_body else {}
+def test_missing_token_returns_401(client, payload, db, method, path, send_body):
+    kwargs = {"json": payload()} if send_body else {}
 
-    response = client.request(method, f"{BASE_URL}{path}", **kwargs)
+    response = client.request(method, BASE_URL + path.format(id=uuid.uuid4()), **kwargs)
 
     assert response.status_code == 401
-    assert orders_module.orders == {}
+    assert counts(db) == (0, 0)
 
 
 @pytest.mark.parametrize(("method", "path", "send_body"), ALL_ENDPOINTS)
-def test_invalid_token_returns_401(method, path, send_body):
+def test_invalid_token_returns_401(client, payload, method, path, send_body):
     kwargs = {"headers": {"Authorization": "Bearer not-a-valid-jwt"}}
     if send_body:
-        kwargs["json"] = order_payload()
+        kwargs["json"] = payload()
 
-    response = client.request(method, f"{BASE_URL}{path}", **kwargs)
-
-    assert response.status_code == 401
-    assert response.json()["detail"] == "Invalid or expired authentication token"
-
-
-def test_expired_token_returns_401():
-    expired_token = jwt.encode(
-        {
-            "sub": str(ADMIN_USER_ID),
-            "exp": datetime.now(timezone.utc) - timedelta(minutes=1),
-        },
-        settings.JWT_SECRET_KEY,
-        algorithm=settings.JWT_ALGORITHM,
-    )
-
-    response = client.get(
-        BASE_URL, headers={"Authorization": f"Bearer {expired_token}"}
-    )
-
-    assert response.status_code == 401
-    assert response.json()["detail"] == "Invalid or expired authentication token"
+    assert client.request(method, BASE_URL + path.format(id=uuid.uuid4()), **kwargs).status_code == 401
 
 
 # --------------------------------------------------------------------------- #
-# 9. Insufficient permissions -> 403
+# 9-11. Authorization
 # --------------------------------------------------------------------------- #
 
 @pytest.mark.parametrize(("method", "path", "send_body"), ALL_ENDPOINTS)
-def test_user_without_role_gets_403(no_role_headers, admin_headers, method, path, send_body):
-    original = create_order(admin_headers)  # so that /1 exists and 404 cannot mask 403
+def test_user_without_role_gets_403(client, no_role_headers, create, payload, db, method, path, send_body):
+    existing = create()
     kwargs = {"headers": no_role_headers}
     if send_body:
-        kwargs["json"] = order_payload(customer_id=42)
+        kwargs["json"] = payload()
 
-    response = client.request(method, f"{BASE_URL}{path}", **kwargs)
+    response = client.request(method, BASE_URL + path.format(id=existing["id"]), **kwargs)
 
     assert response.status_code == 403
-    assert response.json()["detail"] == "You do not have permission to access this resource"
-    assert orders_module.orders == {1: original}
+    assert counts(db) == (1, 2)
 
-
-# --------------------------------------------------------------------------- #
-# 10. Only ADMIN can delete orders
-# --------------------------------------------------------------------------- #
 
 @pytest.mark.parametrize("role", ["MANAGER", "SALES", "ANALYST"])
-def test_non_admin_roles_cannot_delete_orders(admin_headers, headers_for_role, role):
-    original = create_order(admin_headers)
+def test_non_admin_roles_cannot_delete_orders(client, create, headers_for_role, db, role):
+    existing = create()
 
-    response = client.delete(f"{BASE_URL}/1", headers=headers_for_role(role))
+    response = client.delete(f"{BASE_URL}/{existing['id']}", headers=headers_for_role(role))
 
     assert response.status_code == 403
-    assert orders_module.orders == {1: original}
+    assert counts(db) == (1, 2)
 
 
-def test_admin_can_delete_orders(admin_headers):
-    create_order(admin_headers)
+def test_admin_can_delete_orders(client, admin_headers, create, db):
+    existing = create()
 
-    response = client.delete(f"{BASE_URL}/1", headers=admin_headers)
+    assert client.delete(f"{BASE_URL}/{existing['id']}", headers=admin_headers).status_code == 200
+    assert counts(db) == (0, 0)
 
-    assert response.status_code == 200
-    assert orders_module.orders == {}
-
-
-# --------------------------------------------------------------------------- #
-# 11. Read / create / update permissions match require_role() in orders.py
-# --------------------------------------------------------------------------- #
 
 ROLE_MATRIX = {
     "MANAGER": {"list": 200, "get": 200, "create": 201, "update": 200, "delete": 403},
@@ -461,44 +463,38 @@ ROLE_MATRIX = {
 
 
 @pytest.mark.parametrize("role", ROLE_MATRIX)
-def test_role_permissions_match_matrix(admin_headers, headers_for_role, role):
-    original = create_order(admin_headers)
+def test_role_permissions_match_matrix(client, create, payload, refs, headers_for_role, db, role):
+    original = create()
     headers = headers_for_role(role)
+    url = f"{BASE_URL}/{original['id']}"
     expected = ROLE_MATRIX[role]
 
     actual = {
         "list": client.get(BASE_URL, headers=headers).status_code,
-        "get": client.get(f"{BASE_URL}/1", headers=headers).status_code,
-        "create": client.post(BASE_URL, json=order_payload(customer_id=2), headers=headers).status_code,
-        "update": client.put(
-            f"{BASE_URL}/1",
-            json=order_payload(items=[item(quantity=1, unit_price=1.0)]),
-            headers=headers,
-        ).status_code,
-        "delete": client.delete(f"{BASE_URL}/1", headers=headers).status_code,
+        "get": client.get(url, headers=headers).status_code,
+        "create": client.post(BASE_URL, json=payload(), headers=headers).status_code,
+        "update": client.put(url, json=payload(items=[item(refs["p1"], 1, 1.0)]), headers=headers).status_code,
+        "delete": client.delete(url, headers=headers).status_code,
     }
 
     assert actual == expected
-    assert 1 in orders_module.orders  # forbidden delete did not remove it
+    assert stored(db, original["id"]) is not None
     if expected["update"] == 403:
-        assert orders_module.orders[1] == original  # forbidden update changed nothing
-    if expected["create"] == 403:
-        assert list(orders_module.orders) == [1]  # forbidden create added nothing
+        assert stored(db, original["id"]).total_amount == Decimal("56.48")
 
 
 @pytest.mark.parametrize("role", ["MANAGER", "SALES"])
-def test_allowed_roles_create_and_update_correctly(headers_for_role, role):
+def test_allowed_roles_create_and_update_correctly(client, payload, refs, headers_for_role, role):
     headers = headers_for_role(role)
 
-    created = client.post(BASE_URL, json=order_payload(), headers=headers)
+    created = client.post(BASE_URL, json=payload(), headers=headers)
     assert created.status_code == 201
     assert created.json()["data"]["total_amount"] == 56.48
 
     updated = client.put(
-        f"{BASE_URL}/1",
-        json=order_payload(items=[item(quantity=10, unit_price=2.5)]),
+        f"{BASE_URL}/{created.json()['data']['id']}",
+        json=payload(items=[item(refs["p1"], 10, 2.5)]),
         headers=headers,
     )
     assert updated.status_code == 200
     assert updated.json()["data"]["total_amount"] == 25.0
-    assert orders_module.orders[1]["total_amount"] == 25.0

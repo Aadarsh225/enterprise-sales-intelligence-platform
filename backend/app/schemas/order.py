@@ -1,10 +1,13 @@
+import uuid
 from typing import Literal
+
 from pydantic import BaseModel, Field
+
 from app.schemas.order_item import OrderItemCreate
 
 
 class OrderCreate(BaseModel):
-    customer_id: int
+    customer_id: uuid.UUID
     items: list[OrderItemCreate] = Field(min_length=1)
     shipping_address: str = Field(min_length=5)
     billing_address: str = Field(min_length=5)
@@ -12,12 +15,13 @@ class OrderCreate(BaseModel):
 
 
 class OrderResponse(BaseModel):
-    id: int
-    customer_id: int
+    id: uuid.UUID
+    customer_id: uuid.UUID
     order_number: str
     status: Literal[
         "PENDING",
         "CONFIRMED",
+        "PROCESSING",
         "SHIPPED",
         "DELIVERED",
         "CANCELLED",
