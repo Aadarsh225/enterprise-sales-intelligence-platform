@@ -1808,3 +1808,65 @@ Successfully protected all Order API endpoints using role-based authorization. V
 Established the foundation for automated backend testing and verified the root and health endpoints successfully. Defined a structured testing approach covering customer, product, order, authentication, authorization, and error-handling functionality.
 
 **Status:** Day 10 – Completed
+
+---
+
+## Day 11 – PostgreSQL Database Integration
+
+**Objective:** Replace the temporary in-memory storage with PostgreSQL using SQLAlchemy and Alembic, and move authentication, RBAC, customers, products and orders onto the database.
+
+### Completed Tasks
+
+1. **Database Connectivity**
+   - Diagnosed the connection problem: the backend had no database configuration at all, and `psql` was not on PATH. Leftover queries in `docs/` suggest `01_users.sql` was run against the default `postgres` database rather than `nexasales_db`.
+   - Added `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` (or `DATABASE_URL`) settings. The URL is built with `URL.create()`, so special characters in passwords are escaped.
+   - Added a diagnostic command, `python -m app.db.check`, which never prints the password.
+   - Changed the `DEBUG` default to `False`.
+
+2. **SQLAlchemy Infrastructure**
+   - Added the engine with a connection pool (pre-ping, recycle, timeouts), the session factory and the `get_db` dependency (rollback on error, always closed).
+   - Added global handlers: database unavailable → 503, integrity conflict → 409, invalid data → 422, other database errors → 500. All use the standard JSON error envelope without SQL or driver details.
+   - Added `GET /api/v1/health/database`.
+
+3. **Alembic Migrations**
+   - Configured Alembic to read the URL from application settings.
+   - Added the initial schema migration (19 tables and `order_number_seq`) and a migration that seeds the roles and permissions.
+   - Verified `upgrade head`, `alembic check` (no drift) and a full downgrade/upgrade round trip.
+
+4. **Models**
+   - Implemented all 19 tables from the database design with UUID primary keys, foreign keys, unique and check constraints and indexes.
+   - Documented the deviations in `docs/database-design.md`, section 29.
+
+5. **Authentication and RBAC**
+   - Users, roles and assignments are stored in PostgreSQL, with Argon2 password hashes.
+   - JWT subjects are user UUIDs, which resolves the earlier UUID vs integer mismatch.
+   - Each request checks that the user still exists and is active, and reads the user's roles from the database. Role changes therefore apply immediately.
+   - Roles are assigned with `python -m app.cli`, never through the API.
+
+6. **Customer, Product and Order APIs**
+   - All CRUD operations run on PostgreSQL with the same routes and response format as before.
+   - Duplicate codes return 409, unknown references return 404, and deleting referenced records returns 409.
+   - Orders validate customers and products, calculate totals with Decimal arithmetic, and are written in a single transaction, so no partial orders are stored.
+
+7. **Testing**
+   - Tests run against an isolated database whose name must end in `_test`; they refuse to run against any other database.
+   - Rewrote the customer, product, order, authentication, permission and error-handling tests for the database.
+   - Added `tests/test_database.py`, covering connections, migrations, outages, error handlers and configuration safety.
+
+### Test Results
+
+- Tests executed: 576
+- Passed: 576
+- Failed: 0
+- Skipped: 0
+- Warnings: 1 (third-party Starlette/httpx deprecation)
+- Verified against an isolated local PostgreSQL 18.4 test cluster.
+
+### Current Implementation Notes
+
+- API identifiers are now UUID strings instead of integers.
+- The developer's own `nexasales_db` could not be verified during this session, because its password is only known to the developer. The setup steps are in `docs/database-setup.md`.
+
+### Outcome
+
+The backend now persists all business data in PostgreSQL, using versioned migrations and database-backed authentication and RBAC. A safety-checked integration test suite covers it.

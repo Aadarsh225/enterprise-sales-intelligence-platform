@@ -1401,3 +1401,28 @@ Database Testing
 ```
 
 The database design should be reviewed and refined during implementation when real query patterns and application requirements become clearer.
+
+---
+
+# 29. Implementation Notes (Day 11)
+
+The schema is implemented as SQLAlchemy models in `backend/app/models/` and
+created by Alembic migrations in `backend/alembic/versions/`. All 19 tables,
+their primary keys (UUID, `gen_random_uuid()`), foreign keys, unique and check
+constraints and indexes follow this design, with the deviations below.
+
+| Area | Design | Implementation | Reason |
+|---|---|---|---|
+| `products.category_id`, `products.supplier_id` | Required | Nullable | The existing Product API accepts products without a category or supplier; requiring them would break existing clients. |
+| `products.sku` | Required, unique | Optional, unique | The existing API has no SKU field; it is accepted when supplied. Several products may have no SKU. |
+| Product stock | — | Stored in `inventory` at location `MAIN` | The API's `quantity_on_hand` is read from and written to the product's `MAIN` inventory row instead of a column on `products`. |
+| `orders.notes` | — | Added (TEXT, nullable) | The existing Order API accepts and returns notes. |
+| `order_items.position` | — | Added (INTEGER) | Keeps order lines in the order they were submitted. |
+| Order numbers | — | `order_number_seq` → `ORD-00001` | Numbers stay unique under concurrent requests. |
+| API identifiers | Integer IDs in the old in-memory API | UUID strings | Follows this design's UUID primary keys. Clients must treat IDs as strings. |
+| References in request bodies | — | Unknown customer, product, category or supplier → 404 | Consistent with the existing "not found" responses. |
+| Deleting referenced rows | — | `ON DELETE RESTRICT` → HTTP 409 | Customers with orders and products on orders cannot be deleted. |
+| Money | NUMERIC(12,2) | Decimal arithmetic, rounded half up to cents | JSON responses keep returning numbers. |
+| First administrator | — | Assigned with `python -m app.cli assign-role` | Registration never grants roles, so no one can become ADMIN through the API. |
+
+Setup and operating instructions: [database-setup.md](database-setup.md).
