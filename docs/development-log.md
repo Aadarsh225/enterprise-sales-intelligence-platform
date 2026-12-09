@@ -1723,3 +1723,88 @@ Outcome
 Successfully protected all Order API endpoints using role-based authorization. Verified authentication and authorization across Customer, Product, and Order APIs, with 241 automated checks passing and 0 failures.
 
 ## Status: Day 9 Order API RBAC implementation and testing completed.
+
+## Day 10 – Backend Testing and Code Quality
+
+**Objective:** Establish a structured backend testing environment, implement automated API tests, verify authentication and authorization mechanisms, and improve backend reliability through systematic testing.
+
+### Completed Tasks
+
+1. **Backend Testing Environment**
+   - Installed and configured pytest for backend testing.
+   - Installed httpx for FastAPI test client functionality.
+   - Updated backend requirements.txt with testing dependencies.
+   - Verified installed dependencies using pip check.
+   - Confirmed that no broken requirements were found.
+
+2. **Root and Health API Testing**
+   - Created the backend tests directory.
+   - Created tests/test_health.py.
+   - Implemented automated tests for the root endpoint (GET /).
+   - Implemented automated tests for the health endpoint (GET /api/v1/health).
+   - Verified HTTP status codes and JSON response structures.
+   - Successfully executed both tests.
+
+3. **Git Configuration**
+   - Updated the root .gitignore file.
+   - Added __pycache__/ to prevent Python cache directories from being tracked.
+   - Verified that generated Python cache files are ignored.
+
+4. **Customer API Testing – Prepared**
+   - Reviewed customer CRUD endpoints.
+   - Inspected customer Pydantic schemas.
+   - Reviewed authentication and role-based access restrictions.
+   - Prepared test coverage for customer creation, retrieval, updating, deletion, validation, and error handling.
+
+5. **Product API Testing – Planned**
+   - Planned automated tests for product CRUD operations, validation, authentication, and authorization.
+
+6. **Order API Testing – Planned**
+   - Planned automated tests for order CRUD operations, role restrictions, validation, and error handling.
+
+7. **Authentication and JWT Testing – Planned**
+   - Planned tests for user registration, login, password hashing, JWT creation, token verification, and invalid or expired tokens.
+
+8. **Role-Based Access Control Testing – Planned**
+   - Planned authorization tests for ADMIN, MANAGER, SALES, and ANALYST roles.
+   - Planned verification of restricted endpoint access.
+
+9. **Error Handling and Final Verification – Planned**
+   - Planned tests for HTTP 400, 401, 403, 404, 409, and 422 responses where applicable.
+   - Planned complete backend test-suite execution and dependency verification.
+   - Planned final code-quality and Git repository review.
+
+### Technical Concepts Practiced
+
+- Automated testing using pytest.
+- FastAPI TestClient.
+- HTTP endpoint testing.
+- API response validation.
+- Pydantic schema validation.
+- JWT authentication testing.
+- Role-Based Access Control (RBAC).
+- Error handling and HTTP status codes.
+- Python dependency management.
+- Git version control and repository maintenance.
+
+### Current Implementation Notes
+
+- The backend testing environment has been configured.
+- Root and health endpoint tests have been implemented and successfully verified.
+- Customer API implementation, schemas, authentication, and permissions have been inspected.
+- The backend continues to use temporary in-memory storage.
+- PostgreSQL integration and database migrations remain postponed.
+- Deprecation warnings related to FastAPI lifecycle events and the Starlette test client were observed and require future review.
+
+### Test Results
+
+- Tests executed: 2
+- Passed: 2
+- Failed: 0
+- Warnings: 5 deprecation warnings.
+
+### Outcome
+
+Established the foundation for automated backend testing and verified the root and health endpoints successfully. Defined a structured testing approach covering customer, product, order, authentication, authorization, and error-handling functionality.
+
+**Status:** Day 10 – Completed
