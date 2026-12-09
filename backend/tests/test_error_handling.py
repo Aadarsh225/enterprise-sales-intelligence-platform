@@ -9,22 +9,23 @@ Covers:
   security on every protected route).
 - Application lifespan (startup / shutdown hooks).
 
-Temporary test-only routes are added to the real app inside fixtures and are
+Data lives in the PostgreSQL test database (see conftest.py), which is emptied
+before every test. Temporary test-only routes are added to the real app inside fixtures and are
 always removed afterwards.
 """
 import logging
+import uuid
 import warnings
 from datetime import datetime, timedelta, timezone
 
 import jwt
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import func, select
 
-from app.api import auth as auth_module
 from app.api import customers as customers_module
 from app.api import orders as orders_module
 from app.api import products as products_module
-from app.core import permissions
 from app.core.config import settings
 from app.core.exceptions import (
     ForbiddenException,
@@ -32,8 +33,8 @@ from app.core.exceptions import (
     ResourceNotFoundException,
     UnauthorizedException,
 )
-from app.core.security import create_access_token
 from app.main import app
+from app.models import Customer, Order, Product, User
 
 
 API = settings.API_V1_PREFIX
@@ -41,6 +42,7 @@ TEST_ROUTE_PREFIX = "/__test_errors__"
 
 FORBIDDEN_DETAIL = "You do not have permission to access this resource"
 INVALID_TOKEN_DETAIL = "Invalid or expired authentication token"
+MISSING_ID = "00000000-0000-4000-8000-000000000999"  # a valid UUID that is never stored
 
 
 client = TestClient(app)
@@ -49,19 +51,6 @@ client = TestClient(app)
 # --------------------------------------------------------------------------- #
 # Fixtures and helpers
 # --------------------------------------------------------------------------- #
-
-@pytest.fixture(autouse=True)
-def isolated_state(monkeypatch):
-    """Fresh in-memory stores for every API, so tests never affect each other."""
-    monkeypatch.setattr(customers_module, "customers", {})
-    monkeypatch.setattr(customers_module, "next_customer_id", 1)
-    monkeypatch.setattr(products_module, "products", {})
-    monkeypatch.setattr(products_module, "next_product_id", 1)
-    monkeypatch.setattr(orders_module, "orders", {})
-    monkeypatch.setattr(orders_module, "next_order_id", 1)
-    monkeypatch.setattr(auth_module, "users", {})
-    monkeypatch.setattr(auth_module, "next_user_id", 1)
-
 
 @pytest.fixture
 def temporary_routes(monkeypatch):
@@ -78,13 +67,12 @@ def temporary_routes(monkeypatch):
         app.router.routes.remove(route)
 
 
-def headers_for(user_id: int) -> dict[str, str]:
-    token = create_access_token({"sub": str(user_id)})
-    return {"Authorization": f"Bearer {token}"}
-
-
-ADMIN = headers_for(1)
-NO_ROLE = headers_for(999)
+def row_counts(db) -> dict[str, int]:
+    db.expire_all()
+    return {
+        model.__tablename__: db.scalar(select(func.count()).select_from(model))
+        for model in (Customer, Product, Order, User)
+    }
 
 
 def customer_payload(code: str = "CUST-001") -> dict:
@@ -101,10 +89,10 @@ def product_payload(code: str = "PRD-001") -> dict:
     }
 
 
-def order_payload() -> dict:
+def order_payload(customer_id: str = MISSING_ID, product_id: str = MISSING_ID) -> dict:
     return {
-        "customer_id": 1,
-        "items": [{"product_id": 1, "quantity": 1, "unit_price": 25.0}],
+        "customer_id": customer_id,
+        "items": [{"product_id": product_id, "quantity": 1, "unit_price": 25.0}],
         "shipping_address": "1 Market Street",
         "billing_address": "1 Market Street",
     }
@@ -218,10 +206,10 @@ def test_unhandled_exception_returns_generic_500_when_debug_is_off(temporary_rou
 
 @pytest.mark.parametrize(
     "path",
-    ["/does-not-exist", f"{API}/does-not-exist", f"{API}/customers/1/extra", "/api/v2/customers"],
+    ["/does-not-exist", f"{API}/does-not-exist", f"{API}/customers/{MISSING_ID}/extra", "/api/v2/customers"],
 )
-def test_unknown_routes_return_404(path):
-    response = client.get(path, headers=ADMIN)
+def test_unknown_routes_return_404(admin_headers, path):
+    response = client.get(path, headers=admin_headers)
 
     assert response.status_code == 404
     assert response.json() == {"detail": "Not Found"}
@@ -232,14 +220,14 @@ def test_unknown_routes_return_404(path):
     [
         ("PATCH", f"{API}/customers", {"GET", "POST"}),
         ("DELETE", f"{API}/products", {"GET", "POST"}),
-        ("PATCH", f"{API}/orders/1", {"GET", "PUT", "DELETE"}),
+        ("PATCH", f"{API}/orders/{MISSING_ID}", {"GET", "PUT", "DELETE"}),
         ("POST", f"{API}/health", {"GET"}),
         ("GET", f"{API}/auth/login", {"POST"}),
         ("PUT", f"{API}/auth/me", {"GET"}),
     ],
 )
-def test_wrong_http_method_returns_405_with_allow_header(method, path, allowed):
-    response = client.request(method, path, headers=ADMIN)
+def test_wrong_http_method_returns_405_with_allow_header(admin_headers, method, path, allowed):
+    response = client.request(method, path, headers=admin_headers)
 
     assert response.status_code == 405
     assert response.json() == {"detail": "Method Not Allowed"}
@@ -260,9 +248,9 @@ JSON_BODY_ENDPOINTS = [
 
 
 @pytest.mark.parametrize(("method", "path"), JSON_BODY_ENDPOINTS)
-def test_malformed_json_returns_422(method, path):
+def test_malformed_json_returns_422(admin_headers, method, path):
     response = client.request(
-        method, path, content=b'{"broken": ', headers={**ADMIN, "Content-Type": "application/json"}
+        method, path, content=b'{"broken": ', headers={**admin_headers, "Content-Type": "application/json"}
     )
 
     assert response.status_code == 422
@@ -280,8 +268,8 @@ def test_malformed_json_returns_422(method, path):
     ],
 )
 @pytest.mark.parametrize(("method", "path"), JSON_BODY_ENDPOINTS)
-def test_wrong_body_shape_returns_422(method, path, body, content_type):
-    headers = dict(ADMIN)
+def test_wrong_body_shape_returns_422(admin_headers, method, path, body, content_type):
+    headers = dict(admin_headers)
     if content_type:
         headers["Content-Type"] = content_type
 
@@ -291,9 +279,9 @@ def test_wrong_body_shape_returns_422(method, path, body, content_type):
     assert isinstance(response.json()["detail"], list)
 
 
-def test_validation_error_response_identifies_the_bad_field():
+def test_validation_error_response_identifies_the_bad_field(admin_headers):
     response = client.post(
-        f"{API}/products", json={**product_payload(), "unit_price": -1}, headers=ADMIN
+        f"{API}/products", json={**product_payload(), "unit_price": -1}, headers=admin_headers
     )
 
     assert response.status_code == 422
@@ -303,72 +291,82 @@ def test_validation_error_response_identifies_the_bad_field():
 
 
 @pytest.mark.parametrize("resource", ["customers", "products", "orders"])
-@pytest.mark.parametrize("bad_id", ["abc", "1.5", "-", "1e3"])
-def test_non_integer_path_ids_return_422(resource, bad_id):
-    response = client.get(f"{API}/{resource}/{bad_id}", headers=ADMIN)
+@pytest.mark.parametrize(
+    "bad_id",
+    ["abc", "1.5", "-", "1e3", "1", "0", "-1", "9" * 40, "00000000-0000-0000-0000-00000000000g"],
+)
+def test_non_uuid_path_ids_return_422(admin_headers, resource, bad_id):
+    # IDs are UUIDs: integers (the old ID format) are now rejected before any lookup.
+    response = client.get(f"{API}/{resource}/{bad_id}", headers=admin_headers)
 
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"] == ["path", f"{resource[:-1]}_id"]
 
 
 @pytest.mark.parametrize("resource", ["customers", "products", "orders"])
-@pytest.mark.parametrize("edge_id", ["0", "-1", "9" * 40])
-def test_edge_case_integer_ids_return_404_not_500(resource, edge_id):
-    # Python ints are unbounded, so huge or negative IDs are valid lookups that miss.
-    response = client.get(f"{API}/{resource}/{edge_id}", headers=ADMIN)
+@pytest.mark.parametrize(
+    "edge_id",
+    ["00000000-0000-0000-0000-000000000000", "ffffffff-ffff-ffff-ffff-ffffffffffff", MISSING_ID.upper()],
+)
+def test_edge_case_uuid_ids_return_404_not_500(admin_headers, resource, edge_id):
+    response = client.get(f"{API}/{resource}/{edge_id}", headers=admin_headers)
 
     assert response.status_code == 404
 
 
-def test_failed_requests_do_not_change_state():
-    client.post(f"{API}/customers", content=b"{oops", headers={**ADMIN, "Content-Type": "application/json"})
-    client.post(f"{API}/products", json={"product_code": "X"}, headers=ADMIN)
-    client.post(f"{API}/orders", json=order_payload(), headers=NO_ROLE)
+def test_failed_requests_do_not_change_state(admin_headers, no_role_headers, db):
+    before = row_counts(db)
+
+    client.post(f"{API}/customers", content=b"{oops", headers={**admin_headers, "Content-Type": "application/json"})
+    client.post(f"{API}/products", json={"product_code": "X"}, headers=admin_headers)
+    client.post(f"{API}/orders", json=order_payload(), headers=no_role_headers)
+    client.post(f"{API}/orders", json=order_payload(), headers=admin_headers)  # unknown customer -> 404
     client.post(f"{API}/customers", json=customer_payload())
 
-    assert customers_module.customers == {}
-    assert products_module.products == {}
-    assert orders_module.orders == {}
-    assert (customers_module.next_customer_id, products_module.next_product_id,
-            orders_module.next_order_id) == (1, 1, 1)
+    assert row_counts(db) == before
 
 
 # --------------------------------------------------------------------------- #
 # 4. Cross-API error contract: 404, 409, 422, 401, 403
 # --------------------------------------------------------------------------- #
 
-def _expired_admin_token() -> dict[str, str]:
+def _expired_token(user_id) -> dict[str, str]:
     token = jwt.encode(
-        {"sub": "1", "exp": datetime.now(timezone.utc) - timedelta(minutes=1)},
+        {"sub": str(user_id), "exp": datetime.now(timezone.utc) - timedelta(minutes=1)},
         settings.JWT_SECRET_KEY,
         algorithm=settings.JWT_ALGORITHM,
     )
     return {"Authorization": f"Bearer {token}"}
 
 
-def _seed() -> None:
-    """Create one of everything through the API, as ADMIN."""
-    assert client.post(f"{API}/customers", json=customer_payload(), headers=ADMIN).status_code == 201
-    assert client.post(f"{API}/products", json=product_payload(), headers=ADMIN).status_code == 201
-    assert client.post(f"{API}/orders", json=order_payload(), headers=ADMIN).status_code == 201
+def _seed(admin_headers) -> dict[str, str]:
+    """Create one of everything through the API, as ADMIN; returns the new IDs."""
+    customer = client.post(f"{API}/customers", json=customer_payload(), headers=admin_headers)
+    product = client.post(f"{API}/products", json=product_payload(), headers=admin_headers)
+    assert (customer.status_code, product.status_code) == (201, 201)
+    ids = {"customer": customer.json()["data"]["id"], "product": product.json()["data"]["id"]}
+    order = client.post(f"{API}/orders", json=order_payload(ids["customer"], ids["product"]), headers=admin_headers)
+    assert order.status_code == 201
+    ids["order"] = order.json()["data"]["id"]
     assert client.post(
         f"{API}/auth/register",
         json={"first_name": "Test", "last_name": "User", "email": "dup@example.com",
               "password": "Test-Only-Passw0rd!"},
     ).status_code == 201
+    return ids
 
 
 ERROR_CONTRACT = [
     # --- 404: nonexistent resources
-    ("GET", "/customers/999", None, "admin", 404, "Customer not found"),
-    ("PUT", "/customers/999", customer_payload("CUST-999"), "admin", 404, "Customer not found"),
-    ("DELETE", "/customers/999", None, "admin", 404, "Customer not found"),
-    ("GET", "/products/999", None, "admin", 404, "Product not found"),
-    ("PUT", "/products/999", product_payload("PRD-999"), "admin", 404, "Product not found"),
-    ("DELETE", "/products/999", None, "admin", 404, "Product not found"),
-    ("GET", "/orders/999", None, "admin", 404, "Order not found"),
-    ("PUT", "/orders/999", order_payload(), "admin", 404, "Order not found"),
-    ("DELETE", "/orders/999", None, "admin", 404, "Order not found"),
+    ("GET", f"/customers/{MISSING_ID}", None, "admin", 404, "Customer not found"),
+    ("PUT", f"/customers/{MISSING_ID}", customer_payload("CUST-999"), "admin", 404, "Customer not found"),
+    ("DELETE", f"/customers/{MISSING_ID}", None, "admin", 404, "Customer not found"),
+    ("GET", f"/products/{MISSING_ID}", None, "admin", 404, "Product not found"),
+    ("PUT", f"/products/{MISSING_ID}", product_payload("PRD-999"), "admin", 404, "Product not found"),
+    ("DELETE", f"/products/{MISSING_ID}", None, "admin", 404, "Product not found"),
+    ("GET", f"/orders/{MISSING_ID}", None, "admin", 404, "Order not found"),
+    ("PUT", f"/orders/{MISSING_ID}", "valid-order", "admin", 404, "Order not found"),
+    ("DELETE", f"/orders/{MISSING_ID}", None, "admin", 404, "Order not found"),
     # --- 409: duplicates, where the API enforces uniqueness
     ("POST", "/customers", customer_payload("CUST-001"), "admin", 409, "Customer code already exists"),
     ("POST", "/products", product_payload("PRD-001"), "admin", 409, "Product code already exists"),
@@ -379,6 +377,7 @@ ERROR_CONTRACT = [
     ("POST", "/customers", {**customer_payload("CUST-002"), "customer_type": "ALIEN"}, "admin", 422, None),
     ("POST", "/products", {**product_payload("PRD-002"), "quantity_on_hand": -1}, "admin", 422, None),
     ("POST", "/orders", {**order_payload(), "items": []}, "admin", 422, None),
+    ("POST", "/orders", order_payload(customer_id=1, product_id=1), "admin", 422, None),
     ("POST", "/auth/register", {"email": "x@example.com"}, "none", 422, None),
     ("POST", "/auth/login", {"email": "not-an-email", "password": "whatever123"}, "none", 422, None),
     # --- 401: authentication failures
@@ -391,7 +390,11 @@ ERROR_CONTRACT = [
     # --- 403: authorization failures
     ("GET", "/customers", None, "no_role", 403, FORBIDDEN_DETAIL),
     ("POST", "/products", product_payload("PRD-003"), "no_role", 403, FORBIDDEN_DETAIL),
-    ("DELETE", "/orders/1", None, "no_role", 403, FORBIDDEN_DETAIL),
+    ("DELETE", "/orders/{order}", None, "no_role", 403, FORBIDDEN_DETAIL),
+    ("DELETE", "/customers/{customer}", None, "admin", 409, "Customer has existing orders and cannot be deleted"),
+    ("DELETE", "/products/{product}", None, "admin", 409,
+     "Product is used in existing orders and cannot be deleted"),
+    ("POST", "/orders", "unknown-customer-order", "admin", 404, "Customer not found"),
 ]
 
 
@@ -399,17 +402,21 @@ ERROR_CONTRACT = [
     ("method", "path", "body", "auth", "status", "detail"),
     [pytest.param(*case, id=f"{case[4]}-{case[0]}-{case[1]}-{case[3]}") for case in ERROR_CONTRACT],
 )
-def test_error_contract_across_apis(method, path, body, auth, status, detail):
-    _seed()
+def test_error_contract_across_apis(admin, admin_headers, no_role_headers, method, path, body, auth, status, detail):
+    ids = _seed(admin_headers)
     headers = {
-        "admin": ADMIN,
-        "no_role": NO_ROLE,
+        "admin": admin_headers,
+        "no_role": no_role_headers,
         "none": {},
-        "expired": _expired_admin_token(),
+        "expired": _expired_token(admin.id),
         "garbage": {"Authorization": "Bearer not-a-jwt"},
     }[auth]
+    if body == "valid-order":
+        body = order_payload(ids["customer"], ids["product"])
+    elif body == "unknown-customer-order":
+        body = order_payload(MISSING_ID, ids["product"])
 
-    response = client.request(method, f"{API}{path}", json=body, headers=headers)
+    response = client.request(method, f"{API}{path.format(**ids)}", json=body, headers=headers)
 
     assert response.status_code == status, response.text
     if detail is not None:
@@ -425,10 +432,10 @@ def test_authentication_is_checked_before_authorization_and_validation():
     assert response.status_code == 401
 
 
-def test_authorization_is_checked_before_resource_lookup():
-    # A no-role user must not learn whether order 999 exists.
-    assert client.get(f"{API}/orders/999", headers=NO_ROLE).status_code == 403
-    assert client.delete(f"{API}/customers/999", headers=NO_ROLE).status_code == 403
+def test_authorization_is_checked_before_resource_lookup(no_role_headers):
+    # A no-role user must not learn whether a record exists.
+    assert client.get(f"{API}/orders/{MISSING_ID}", headers=no_role_headers).status_code == 403
+    assert client.delete(f"{API}/customers/{MISSING_ID}", headers=no_role_headers).status_code == 403
 
 
 # --------------------------------------------------------------------------- #
@@ -438,6 +445,7 @@ def test_authorization_is_checked_before_resource_lookup():
 PUBLIC_OPERATIONS = {
     ("get", "/"),
     ("get", f"{API}/health"),
+    ("get", f"{API}/health/database"),
     ("post", f"{API}/auth/register"),
     ("post", f"{API}/auth/login"),
 }
@@ -543,5 +551,12 @@ def test_lifespan_logs_startup_and_shutdown(caplog):
         assert "NexaSales API shutting down" in caplog.text
 
 
-def test_role_mapping_untouched_by_error_tests():
-    assert permissions.USER_ROLES == {1: ["ADMIN"]}
+def test_lifespan_reports_database_status_without_password(caplog):
+    with caplog.at_level(logging.INFO, logger="nexasales"):
+        with TestClient(app):
+            pass
+
+    assert "Database connection OK" in caplog.text
+    password = settings.database_url.password
+    if password:
+        assert password not in caplog.text
