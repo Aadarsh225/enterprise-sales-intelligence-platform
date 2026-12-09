@@ -4,10 +4,12 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.permissions import get_user_permission_names, get_user_role_names
 from app.core.security import (
     create_access_token,
     get_current_user,
     hash_password,
+    parse_user_id,
     verify_password,
 )
 from app.db.session import get_db
@@ -112,10 +114,24 @@ def login_user(user: UserLogin, db: Session = Depends(get_db)):
 
 @router.get("/me")
 def get_my_profile(
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
+    # get_current_user has already confirmed that the subject is an existing,
+    # active user. The token claims (sub, email, exp) are returned unchanged;
+    # profile, roles and permissions are added from the database so clients
+    # can adapt their UI. The endpoints themselves still enforce access.
+    user_id = parse_user_id(current_user["sub"])
+    user = db.get(User, user_id)
+
     return {
         "success": True,
         "message": "Authenticated user retrieved successfully",
-        "data": current_user
+        "data": {
+            **current_user,
+            "first_name": user.first_name,
+            "last_name": user.last_name,
+            "roles": sorted(get_user_role_names(db, user_id)),
+            "permissions": sorted(get_user_permission_names(db, user_id)),
+        },
     }

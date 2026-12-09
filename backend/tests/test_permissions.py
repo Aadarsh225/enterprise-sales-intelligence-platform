@@ -21,7 +21,12 @@ from sqlalchemy import select
 
 from app import cli
 from app.core.config import settings
-from app.core.permissions import check_user_role, get_user_role_names, require_role
+from app.core.permissions import (
+    check_user_role,
+    get_user_permission_names,
+    get_user_role_names,
+    require_role,
+)
 from app.core.security import create_access_token
 from app.main import app
 from app.models import Customer, Order, OrderItem, Permission, Product, Role, RolePermission, User
@@ -525,3 +530,69 @@ def test_cli_main_grants_role_used_by_api(make_user, seeded, db, capsys):
     assert capsys.readouterr().out.strip() == f"Assigned role MANAGER to {user.email}."
     assert send("customers", "create", seeded, user.headers).status_code == 201
     assert db.get(User, user.id) is not None
+
+
+# --------------------------------------------------------------------------- #
+# /auth/me reports the roles and permissions the API enforces
+# --------------------------------------------------------------------------- #
+
+ME_URL = f"{API}/auth/me"
+PERMISSION_RESOURCE = {"customers": "customer", "products": "product", "orders": "order"}
+PERMISSION_ACTION = {"list": "read", "get": "read", "create": "create", "update": "update", "delete": "delete"}
+
+
+def enforced_permissions(roles: set[str]) -> set[str]:
+    """Permission names implied by RULES (the enforced matrix) for a set of roles."""
+    return {
+        f"{PERMISSION_RESOURCE[resource]}:{PERMISSION_ACTION[action]}"
+        for resource, actions in RULES.items()
+        for action, allowed in actions.items()
+        if allowed & roles
+    }
+
+
+@pytest.mark.parametrize("role", ALL_ROLES)
+def test_me_reports_roles_and_permissions_matching_enforcement(make_user, role):
+    user = make_user(role)
+
+    response = client.get(ME_URL, headers=user.headers)
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["sub"] == str(user.id)
+    assert data["first_name"] == "Test"
+    assert data["last_name"].startswith("User")
+    assert data["roles"] == [role]
+    assert data["permissions"] == sorted(enforced_permissions({role}))
+
+
+def test_me_permissions_for_several_roles_are_the_union(make_user):
+    user = make_user("SALES", "ANALYST")
+
+    data = client.get(ME_URL, headers=user.headers).json()["data"]
+
+    assert data["roles"] == ["ANALYST", "SALES"]
+    assert data["permissions"] == sorted(enforced_permissions({"SALES", "ANALYST"}))
+
+
+def test_me_without_roles_reports_no_permissions(make_user):
+    user = make_user()
+
+    data = client.get(ME_URL, headers=user.headers).json()["data"]
+
+    assert data["roles"] == []
+    assert data["permissions"] == []
+
+
+def test_me_omits_inactive_role_and_its_permissions(admin, inactive_admin_role):
+    data = client.get(ME_URL, headers=admin.headers).json()["data"]
+
+    assert data["roles"] == []
+    assert data["permissions"] == []
+
+
+def test_get_user_permission_names_matches_enforced_rules(make_user, db):
+    user = make_user("MANAGER")
+
+    assert get_user_permission_names(db, user.id) == enforced_permissions({"MANAGER"})
+    assert get_user_permission_names(db, uuid.uuid4()) == set()

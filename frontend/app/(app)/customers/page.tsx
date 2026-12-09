@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Eye, Pencil, Plus, Trash2 } from "lucide-react";
 
+import { useAuth } from "@/components/auth/AuthProvider";
 import SessionGate from "@/components/auth/SessionGate";
 import CustomerDetails from "@/components/customers/CustomerDetails";
 import CustomerForm from "@/components/customers/CustomerForm";
@@ -35,6 +36,7 @@ function matches(customer: Customer, term: string): boolean {
 
 function Customers() {
   const toast = useToast();
+  const { can } = useAuth();
   const customers = useApiData(customersApi.list);
   const [search, setSearch] = useState("");
   const [dialog, setDialog] = useState<Dialog>({ kind: "none" });
@@ -91,10 +93,12 @@ function Customers() {
         onRefresh={customers.reload}
         refreshing={customers.loading}
         actions={
-          <Button onClick={() => setDialog({ kind: "create" })}>
-            <Plus size={16} />
-            New customer
-          </Button>
+          can("customer:create") ? (
+            <Button onClick={() => setDialog({ kind: "create" })}>
+              <Plus size={16} />
+              New customer
+            </Button>
+          ) : undefined
         }
       />
 
@@ -107,7 +111,10 @@ function Customers() {
           term ? (
             <EmptyState title="No matching customers" description={`Nothing matches "${search.trim()}".`} />
           ) : (
-            <EmptyState title="No customers yet" description="Create your first customer to get started." />
+            <EmptyState
+              title="No customers yet"
+              description={can("customer:create") ? "Create your first customer to get started." : "Customers will appear here once they are added."}
+            />
           )
         ) : (
           <div className="overflow-x-auto">
@@ -149,20 +156,24 @@ function Customers() {
                         >
                           <Eye size={16} />
                         </button>
-                        <button
-                          onClick={() => setDialog({ kind: "edit", customer })}
-                          aria-label={`Edit ${customer.customer_code}`}
-                          className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-blue-600"
-                        >
-                          <Pencil size={16} />
-                        </button>
-                        <button
-                          onClick={() => setDialog({ kind: "delete", customer })}
-                          aria-label={`Delete ${customer.customer_code}`}
-                          className="p-2 rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600"
-                        >
-                          <Trash2 size={16} />
-                        </button>
+                        {can("customer:update") && (
+                          <button
+                            onClick={() => setDialog({ kind: "edit", customer })}
+                            aria-label={`Edit ${customer.customer_code}`}
+                            className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-blue-600"
+                          >
+                            <Pencil size={16} />
+                          </button>
+                        )}
+                        {can("customer:delete") && (
+                          <button
+                            onClick={() => setDialog({ kind: "delete", customer })}
+                            aria-label={`Delete ${customer.customer_code}`}
+                            className="p-2 rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

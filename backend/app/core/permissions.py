@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.security import get_current_user, parse_user_id
 from app.db.session import get_db
-from app.models.identity import Role, UserRole
+from app.models.identity import Permission, Role, RolePermission, UserRole
 
 
 def get_user_role_names(db: Session, user_id: uuid.UUID) -> set[str]:
@@ -16,6 +16,22 @@ def get_user_role_names(db: Session, user_id: uuid.UUID) -> set[str]:
         select(Role.name)
         .join(UserRole, UserRole.role_id == Role.id)
         .where(UserRole.user_id == user_id, Role.is_active.is_(True))
+    )
+    return set(db.scalars(statement))
+
+
+def get_user_permission_names(db: Session, user_id: uuid.UUID) -> set[str]:
+    """Names of the active permissions granted to a user through active roles."""
+    statement = (
+        select(Permission.name)
+        .join(RolePermission, RolePermission.permission_id == Permission.id)
+        .join(Role, Role.id == RolePermission.role_id)
+        .join(UserRole, UserRole.role_id == Role.id)
+        .where(
+            UserRole.user_id == user_id,
+            Role.is_active.is_(True),
+            Permission.is_active.is_(True),
+        )
     )
     return set(db.scalars(statement))
 

@@ -6,10 +6,12 @@ export interface CurrentUser {
   sub: UUID;
   email: string;
   exp: number;
-  first_name?: string;
-  last_name?: string;
-  roles?: string[];
-  permissions?: string[];
+  first_name: string;
+  last_name: string;
+  /** Active role names, e.g. "ADMIN". Empty when no role is assigned. */
+  roles: string[];
+  /** Active permission names granted through those roles, e.g. "order:create". */
+  permissions: string[];
 }
 
 async function postAuth(path: string, body?: unknown): Promise<void> {

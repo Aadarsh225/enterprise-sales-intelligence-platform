@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import NoRoleNotice from "@/components/auth/NoRoleNotice";
+
 import Header from "./Header";
 import Sidebar from "./Sidebar";
 
@@ -12,7 +14,10 @@ export default function AppShell({ children }: { children: ReactNode }) {
       <main className="flex-1 min-w-0 relative">
         <Header />
 
-        <div className="p-4 sm:p-6 lg:p-8">{children}</div>
+        <div className="p-4 sm:p-6 lg:p-8">
+          <NoRoleNotice />
+          {children}
+        </div>
       </main>
     </div>
   );

@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 import { authApi, type CurrentUser } from "@/lib/api/auth";
 import { ApiError, UNAUTHORIZED_EVENT } from "@/lib/api/client";
+import { hasPermission, type PermissionName } from "@/lib/auth/permissions";
 
 type AuthState =
   | { status: "loading"; user: null; error: null }
@@ -14,6 +15,8 @@ type AuthState =
 interface AuthContextValue {
   state: AuthState;
   user: CurrentUser | null;
+  /** UI hint only: whether /auth/me granted the permission. The backend still enforces it. */
+  can: (permission: PermissionName) => boolean;
   logout: () => Promise<void>;
   reload: () => void;
 }
@@ -77,7 +80,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ state, user: state.user, logout, reload }),
+    () => ({
+      state,
+      user: state.user,
+      can: (permission: PermissionName) => hasPermission(state.user?.permissions, permission),
+      logout,
+      reload,
+    }),
     [state, logout, reload],
   );
 

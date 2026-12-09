@@ -4,6 +4,7 @@ import { Suspense, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Eye, Pencil, Plus, Trash2 } from "lucide-react";
 
+import { useAuth } from "@/components/auth/AuthProvider";
 import SessionGate from "@/components/auth/SessionGate";
 import OrderDetails from "@/components/orders/OrderDetails";
 import OrderForm from "@/components/orders/OrderForm";
@@ -29,6 +30,7 @@ type Dialog =
 
 function Orders() {
   const toast = useToast();
+  const { can } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -130,10 +132,12 @@ function Orders() {
         onRefresh={reloadAll}
         refreshing={orders.loading || customers.loading || products.loading}
         actions={
-          <Button onClick={() => openForm({ kind: "create" })}>
-            <Plus size={16} />
-            New order
-          </Button>
+          can("order:create") ? (
+            <Button onClick={() => openForm({ kind: "create" })}>
+              <Plus size={16} />
+              New order
+            </Button>
+          ) : undefined
         }
       />
 
@@ -152,7 +156,10 @@ function Orders() {
           term ? (
             <EmptyState title="No matching orders" description={`Nothing matches "${search.trim()}".`} />
           ) : (
-            <EmptyState title="No orders yet" description="Create an order to see it here." />
+            <EmptyState
+              title="No orders yet"
+              description={can("order:create") ? "Create an order to see it here." : "Orders will appear here once they are placed."}
+            />
           )
         ) : (
           <div className="overflow-x-auto">
@@ -190,20 +197,24 @@ function Orders() {
                         >
                           <Eye size={16} />
                         </button>
-                        <button
-                          onClick={() => openForm({ kind: "edit", order })}
-                          aria-label={`Edit ${order.order_number}`}
-                          className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-blue-600"
-                        >
-                          <Pencil size={16} />
-                        </button>
-                        <button
-                          onClick={() => setDialog({ kind: "delete", order })}
-                          aria-label={`Delete ${order.order_number}`}
-                          className="p-2 rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600"
-                        >
-                          <Trash2 size={16} />
-                        </button>
+                        {can("order:update") && (
+                          <button
+                            onClick={() => openForm({ kind: "edit", order })}
+                            aria-label={`Edit ${order.order_number}`}
+                            className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-blue-600"
+                          >
+                            <Pencil size={16} />
+                          </button>
+                        )}
+                        {can("order:delete") && (
+                          <button
+                            onClick={() => setDialog({ kind: "delete", order })}
+                            aria-label={`Delete ${order.order_number}`}
+                            className="p-2 rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

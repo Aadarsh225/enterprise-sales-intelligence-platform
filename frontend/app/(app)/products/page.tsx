@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Eye, Pencil, Plus, Trash2 } from "lucide-react";
 
+import { useAuth } from "@/components/auth/AuthProvider";
 import SessionGate from "@/components/auth/SessionGate";
 import ProductDetails from "@/components/products/ProductDetails";
 import ProductForm from "@/components/products/ProductForm";
@@ -27,6 +28,7 @@ type Dialog =
 
 function Products() {
   const toast = useToast();
+  const { can } = useAuth();
   const products = useApiData(productsApi.list);
   const [search, setSearch] = useState("");
   const [dialog, setDialog] = useState<Dialog>({ kind: "none" });
@@ -86,10 +88,12 @@ function Products() {
         onRefresh={products.reload}
         refreshing={products.loading}
         actions={
-          <Button onClick={() => setDialog({ kind: "create" })}>
-            <Plus size={16} />
-            New product
-          </Button>
+          can("product:create") ? (
+            <Button onClick={() => setDialog({ kind: "create" })}>
+              <Plus size={16} />
+              New product
+            </Button>
+          ) : undefined
         }
       />
 
@@ -102,7 +106,10 @@ function Products() {
           term ? (
             <EmptyState title="No matching products" description={`Nothing matches "${search.trim()}".`} />
           ) : (
-            <EmptyState title="No products yet" description="Add your first product to the catalogue." />
+            <EmptyState
+              title="No products yet"
+              description={can("product:create") ? "Add your first product to the catalogue." : "Products will appear here once they are added."}
+            />
           )
         ) : (
           <div className="overflow-x-auto">
@@ -146,20 +153,24 @@ function Products() {
                         >
                           <Eye size={16} />
                         </button>
-                        <button
-                          onClick={() => setDialog({ kind: "edit", product })}
-                          aria-label={`Edit ${product.product_code}`}
-                          className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-blue-600"
-                        >
-                          <Pencil size={16} />
-                        </button>
-                        <button
-                          onClick={() => setDialog({ kind: "delete", product })}
-                          aria-label={`Delete ${product.product_code}`}
-                          className="p-2 rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600"
-                        >
-                          <Trash2 size={16} />
-                        </button>
+                        {can("product:update") && (
+                          <button
+                            onClick={() => setDialog({ kind: "edit", product })}
+                            aria-label={`Edit ${product.product_code}`}
+                            className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-blue-600"
+                          >
+                            <Pencil size={16} />
+                          </button>
+                        )}
+                        {can("product:delete") && (
+                          <button
+                            onClick={() => setDialog({ kind: "delete", product })}
+                            aria-label={`Delete ${product.product_code}`}
+                            className="p-2 rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
