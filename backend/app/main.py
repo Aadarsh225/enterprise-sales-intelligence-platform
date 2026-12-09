@@ -1,4 +1,6 @@
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
@@ -12,22 +14,21 @@ setup_logging()
 logger.info("NexaSales API application initialized")
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Code before `yield` runs once at startup, code after it once at shutdown.
+    logger.info("NexaSales API started successfully")
+    yield
+    logger.info("NexaSales API shutting down")
+
+
 app = FastAPI(
     title=settings.APP_NAME,
     description="Enterprise Sales Intelligence Platform API",
     version=settings.APP_VERSION,
     debug=settings.DEBUG,
+    lifespan=lifespan,
 )
-
-
-@app.on_event("startup")
-async def startup_event():
-    logger.info("NexaSales API started successfully")
-
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    logger.info("NexaSales API shutting down")
 
 
 @app.exception_handler(NexaSalesException)

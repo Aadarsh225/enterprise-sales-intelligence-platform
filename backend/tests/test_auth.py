@@ -34,7 +34,8 @@ LOGIN_URL = f"{AUTH_URL}/login"
 ME_URL = f"{AUTH_URL}/me"
 
 TEST_PASSWORD = "Test-Only-Passw0rd!"
-FORGED_SECRET = "test-only-forged-secret-that-is-not-the-real-key-0123456789"
+# At least 64 bytes so that PyJWT accepts it for HS512 without an InsecureKeyLengthWarning.
+FORGED_SECRET = "test-only-forged-secret-that-is-not-the-real-key-0123456789-abcdefghijklmnop"
 
 INVALID_TOKEN_DETAIL = "Invalid or expired authentication token"
 BAD_CREDENTIALS_DETAIL = "Invalid email or password"
