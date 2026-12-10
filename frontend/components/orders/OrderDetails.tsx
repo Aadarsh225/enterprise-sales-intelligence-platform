@@ -7,7 +7,7 @@ import OrderPayments from "@/components/payments/OrderPayments";
 import Modal from "@/components/ui/Modal";
 import { ErrorState, LoadingState } from "@/components/ui/States";
 import { ordersApi } from "@/lib/api/orders";
-import type { Customer, Product, UUID } from "@/lib/api/types";
+import type { Customer, Employee, Product, UUID } from "@/lib/api/types";
 import {
   customerName,
   formatCurrency,
@@ -23,16 +23,18 @@ interface OrderDetailsProps {
   id: UUID;
   customers: Customer[];
   products: Product[];
+  employees?: Employee[];
   onClose: () => void;
   /** Called after a payment is recorded or changed, so lists can refresh. */
   onPaymentsChanged?: () => void;
 }
 
 /** Loads the latest order from GET /orders/{id}; totals are the server's. */
-export default function OrderDetails({ id, customers, products, onClose, onPaymentsChanged }: OrderDetailsProps) {
+export default function OrderDetails({ id, customers, products, employees = [], onClose, onPaymentsChanged }: OrderDetailsProps) {
   const loader = useCallback((signal: AbortSignal) => ordersApi.get(id, signal), [id]);
   const { data: order, error, loading, reload } = useApiData(loader);
   const customer = order ? customers.find((c) => c.id === order.customer_id) : undefined;
+  const salesperson = order?.salesperson_id ? employees.find((e) => e.id === order.salesperson_id) : undefined;
   const productName = (productId: string) => products.find((p) => p.id === productId)?.name ?? "Unknown product";
 
   return (
@@ -54,6 +56,10 @@ export default function OrderDetails({ id, customers, products, onClose, onPayme
                 ),
               },
               { label: "Order date", value: formatDate(order.order_date) },
+              {
+                label: "Salesperson",
+                value: order.salesperson_id ? (salesperson ? `${salesperson.full_name} (${salesperson.employee_code})` : "Unknown employee") : "Not assigned",
+              },
               { label: "Customer", value: customer ? `${customerName(customer)} (${customer.customer_code})` : "Unknown customer" },
               { label: "Total", value: <span className="font-semibold">{formatCurrency(order.total_amount)}</span> },
               {

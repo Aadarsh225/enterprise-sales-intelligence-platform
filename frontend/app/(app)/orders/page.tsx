@@ -15,6 +15,7 @@ import { useToast } from "@/components/ui/Toast";
 import { Button, UUID_PATTERN } from "@/components/ui/form";
 import { ApiError } from "@/lib/api/client";
 import { customersApi } from "@/lib/api/customers";
+import { employeesApi } from "@/lib/api/employees";
 import { ordersApi } from "@/lib/api/orders";
 import { productsApi } from "@/lib/api/products";
 import type { Order, OrderInput } from "@/lib/api/types";
@@ -45,6 +46,7 @@ function Orders() {
   const orders = useApiData(ordersApi.list);
   const customers = useApiData(customersApi.list);
   const products = useApiData(productsApi.list);
+  const employees = useApiData(employeesApi.list);
   const [search, setSearch] = useState("");
   const [dialog, setDialog] = useState<Dialog>({ kind: "none" });
   const { pending: deleting, acquire: acquireDelete, release: releaseDelete } = useSubmitLock();
@@ -57,7 +59,8 @@ function Orders() {
   const closeView = () => router.replace(pathname, { scroll: false });
 
   const customerById = useMemo(() => new Map((customers.data ?? []).map((c) => [c.id, c])), [customers.data]);
-  const lookupsReady = Boolean(customers.data && products.data);
+  // Employees are optional: if they fail to load, the salesperson field is hidden.
+  const lookupsReady = Boolean(customers.data && products.data && (employees.data || employees.error));
   const lookupsError = customers.error ?? products.error;
 
   const describeCustomer = (id: string) => {
@@ -85,6 +88,7 @@ function Orders() {
     orders.reload();
     customers.reload();
     products.reload();
+    employees.reload();
   };
 
   const close = () => {
@@ -249,13 +253,14 @@ function Orders() {
       </div>
 
       {dialog.kind === "create" && customers.data && products.data && (
-        <OrderForm customers={customers.data} products={products.data} onSubmit={create} onClose={close} />
+        <OrderForm customers={customers.data} products={products.data} employees={employees.data} onSubmit={create} onClose={close} />
       )}
       {dialog.kind === "edit" && customers.data && products.data && (
         <OrderForm
           order={dialog.order}
           customers={customers.data}
           products={products.data}
+          employees={employees.data}
           onSubmit={update(dialog.order.id)}
           onClose={close}
         />
@@ -276,6 +281,7 @@ function Orders() {
           id={viewId}
           customers={customers.data ?? []}
           products={products.data ?? []}
+          employees={employees.data ?? []}
           onClose={closeView}
           onPaymentsChanged={orders.reload}
         />

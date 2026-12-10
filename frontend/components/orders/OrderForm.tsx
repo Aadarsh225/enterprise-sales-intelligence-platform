@@ -7,7 +7,7 @@ import Modal from "@/components/ui/Modal";
 import { Button, Field, FormError, inputClass, MONEY_PATTERN, optional } from "@/components/ui/form";
 import { ApiError } from "@/lib/api/client";
 import { useSubmitLock } from "@/lib/hooks/useSubmitLock";
-import type { Customer, Order, OrderInput, Product } from "@/lib/api/types";
+import type { Customer, Employee, Order, OrderInput, Product } from "@/lib/api/types";
 import { customerName, formatCurrency } from "@/lib/format";
 
 const MAX_INT = 2_147_483_647;
@@ -31,23 +31,26 @@ interface Errors {
   shipping_address?: string;
   billing_address?: string;
   notes?: string;
+  salesperson_id?: string;
   lines: Record<number, ItemErrors>;
 }
 
 const noErrors = (): Errors => ({ lines: {} });
 const hasErrors = (e: Errors) =>
-  Boolean(e.customer_id || e.items || e.shipping_address || e.billing_address || e.notes) ||
+  Boolean(e.customer_id || e.items || e.shipping_address || e.billing_address || e.notes || e.salesperson_id) ||
   Object.values(e.lines).some((line) => Object.values(line).some(Boolean));
 
 interface OrderFormProps {
   order?: Order;
   customers: Customer[];
   products: Product[];
+  /** When given, a salesperson can be chosen; otherwise the field is hidden and left unchanged. */
+  employees?: Employee[];
   onSubmit: (input: OrderInput) => Promise<void>;
   onClose: () => void;
 }
 
-export default function OrderForm({ order, customers, products, onSubmit, onClose }: OrderFormProps) {
+export default function OrderForm({ order, customers, products, employees, onSubmit, onClose }: OrderFormProps) {
   const editing = Boolean(order);
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const customerIds = useMemo(() => new Set(customers.map((c) => c.id)), [customers]);
@@ -68,6 +71,7 @@ export default function OrderForm({ order, customers, products, onSubmit, onClos
   const [billing, setBilling] = useState(order?.billing_address ?? "");
   const [sameAddress, setSameAddress] = useState(order ? order.shipping_address === order.billing_address : true);
   const [notes, setNotes] = useState(order?.notes ?? "");
+  const [salespersonId, setSalespersonId] = useState(order?.salesperson_id ?? "");
   const [errors, setErrors] = useState<Errors>(noErrors);
   const [formError, setFormError] = useState<string | null>(null);
   const { pending: submitting, acquire, release } = useSubmitLock();
@@ -75,6 +79,8 @@ export default function OrderForm({ order, customers, products, onSubmit, onClos
   // Inactive products cannot be added to new lines, but lines already on the order keep theirs.
   const selectableProducts = (current: string) => products.filter((p) => p.is_active || p.id === current);
   const selectableCustomers = customers.filter((c) => c.is_active || c.id === order?.customer_id);
+  // Active employees, plus the order's current salesperson even if deactivated.
+  const selectableEmployees = (employees ?? []).filter((e) => e.is_active || e.id === order?.salesperson_id);
 
   const updateItem = (key: number, patch: Partial<ItemValues>) => {
     setItems((all) => all.map((item) => (item.key === key ? { ...item, ...patch } : item)));
@@ -125,6 +131,9 @@ export default function OrderForm({ order, customers, products, onSubmit, onClos
     }
     if (shipping.trim().length < 5) found.shipping_address = "Enter at least 5 characters.";
     if (!sameAddress && billing.trim().length < 5) found.billing_address = "Enter at least 5 characters.";
+    if (employees && salespersonId && !selectableEmployees.some((e) => e.id === salespersonId)) {
+      found.salesperson_id = "Select a salesperson from the list.";
+    }
     return found;
   };
 
@@ -161,6 +170,8 @@ export default function OrderForm({ order, customers, products, onSubmit, onClos
       shipping_address: shipping.trim(),
       billing_address: (sameAddress ? shipping : billing).trim(),
       notes: optional(notes),
+      // Only sent when the field is shown, so a failed employee load never clears it.
+      ...(employees ? { salesperson_id: salespersonId || null } : {}),
     };
 
     if (!acquire()) return;
@@ -170,6 +181,7 @@ export default function OrderForm({ order, customers, products, onSubmit, onClos
       if (error instanceof ApiError) {
         if (error.status === 422 && Object.keys(error.fieldErrors).length > 0) applyServerErrors(error);
         if (error.status === 404 && /customer/i.test(error.message)) setErrors({ ...noErrors(), customer_id: error.message });
+        if (/salesperson/i.test(error.message)) setErrors({ ...noErrors(), salesperson_id: error.message });
         setFormError(error.message);
       } else {
         setFormError("Something went wrong. Please try again.");
@@ -210,6 +222,31 @@ export default function OrderForm({ order, customers, products, onSubmit, onClos
             ))}
           </select>
         </Field>
+
+        {employees && (
+          <Field id="order-salesperson" label="Salesperson" error={errors.salesperson_id} hint="Credited with the sale for sales targets." className="mt-4">
+            <select
+              id="order-salesperson"
+              value={salespersonId}
+              onChange={(e) => {
+                setSalespersonId(e.target.value);
+                setErrors((x) => ({ ...x, salesperson_id: undefined }));
+              }}
+              disabled={submitting}
+              aria-invalid={Boolean(errors.salesperson_id)}
+              aria-describedby="order-salesperson-msg"
+              className={inputClass(Boolean(errors.salesperson_id))}
+            >
+              <option value="">No salesperson</option>
+              {selectableEmployees.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.full_name} ({e.employee_code})
+                  {!e.is_active && " (inactive)"}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
 
         <div className="mt-6">
           <div className="flex items-center justify-between">
