@@ -15,6 +15,7 @@ from app.models.products import Product
 from app.models.sales import Order, OrderItem, order_number_seq
 from app.schemas.common import APIResponse
 from app.schemas.order import OrderCreate
+from app.services.payments import committed_amount, payment_summary
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
 
@@ -45,12 +46,14 @@ def serialize_order(order: Order) -> dict:
         "billing_address": order.billing_address,
         "notes": order.notes,
         "order_date": order.order_date.isoformat() if order.order_date else None,
+        # Payment summary (added Day 14); payments must be loaded.
+        **{key: (value if key == "payment_status" else money_out(value)) for key, value in payment_summary(order).items()},
     }
 
 
 def _load(db: Session, order_id: uuid.UUID) -> Order:
     order = db.scalar(
-        select(Order).options(selectinload(Order.items)).where(Order.id == order_id)
+        select(Order).options(selectinload(Order.items), selectinload(Order.payments)).where(Order.id == order_id)
     )
     if order is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND)
@@ -117,6 +120,7 @@ def create_order(
         billing_address=order.billing_address,
         notes=order.notes,
         items=items,
+        payments=[],
     )
     _apply_totals(new_order, total)
     db.add(new_order)
@@ -146,7 +150,9 @@ def get_orders(
     db: Session = Depends(get_db),
 ):
     orders = db.scalars(
-        select(Order).options(selectinload(Order.items)).order_by(Order.order_date, Order.order_number)
+        select(Order)
+        .options(selectinload(Order.items), selectinload(Order.payments))
+        .order_by(Order.order_date, Order.order_number)
     )
     return APIResponse(
         message="Orders retrieved successfully",
@@ -180,6 +186,12 @@ def update_order(
     existing = _load(db, order_id)
     _validate_references(db, order)
     items, total = _build_items(order)
+    committed = committed_amount(existing)
+    if total < committed:
+        raise HTTPException(
+            status_code=409,
+            detail="Order total cannot be less than the amount already paid or pending",
+        )
 
     # order_number and status are server-managed and are preserved.
     existing.customer_id = order.customer_id
@@ -214,6 +226,10 @@ def delete_order(
     db: Session = Depends(get_db),
 ):
     order = _load(db, order_id)
+    if order.payments:
+        # Checked explicitly: with payments loaded, SQLAlchemy would otherwise try
+        # to null their order_id instead of letting the foreign key refuse.
+        raise HTTPException(status_code=409, detail=HAS_PAYMENTS)
     deleted = serialize_order(order)
 
     # Order items are deleted with the order (ON DELETE CASCADE).
