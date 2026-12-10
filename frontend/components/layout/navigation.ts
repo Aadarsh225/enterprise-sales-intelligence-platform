@@ -1,5 +1,6 @@
 import {
   ChartNoAxesCombined,
+  CreditCard,
   LayoutDashboard,
   Package,
   Tags,
@@ -24,6 +25,7 @@ export const workspaceNavigation: NavItem[] = [
   { name: "Categories", href: "/categories", icon: Tags, description: "Group products into categories" },
   { name: "Suppliers", href: "/suppliers", icon: Truck, description: "Manage product suppliers" },
   { name: "Orders", href: "/orders", icon: ShoppingCart, description: "Create and track orders" },
+  { name: "Payments", href: "/payments", icon: CreditCard, description: "Payments received and pending" },
   { name: "Analytics", href: "/analytics", icon: ChartNoAxesCombined, description: "Sales analytics" },
 ];
 
