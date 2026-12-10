@@ -175,3 +175,49 @@ export interface PaymentUpdateInput {
 export interface PaymentInput extends PaymentUpdateInput {
   order_id: UUID;
 }
+
+export interface StockLevel {
+  product_id: UUID;
+  product_code: string;
+  product_name: string;
+  is_active: boolean;
+  quantity_on_hand: number;
+  quantity_reserved: number;
+  quantity_available: number;
+  /** 0 means low stock is not tracked for the product. */
+  reorder_level: number;
+  low_stock: boolean;
+  updated_at: string | null;
+}
+
+export type StockMovementType = "PURCHASE" | "SALE" | "RETURN" | "ADJUSTMENT" | "DAMAGE" | "TRANSFER";
+/** Types a user can record; SALE entries come from orders. */
+export type ManualMovementType = "PURCHASE" | "RETURN" | "ADJUSTMENT" | "DAMAGE";
+
+export interface StockMovement {
+  id: UUID;
+  product_id: UUID;
+  product_code: string;
+  transaction_type: StockMovementType;
+  /** Signed: positive for stock in, negative for stock out. */
+  quantity: number;
+  reference_type: string | null;
+  reference_id: UUID | null;
+  notes: string | null;
+  created_by: UUID | null;
+  created_by_name: string | null;
+  created_at: string | null;
+}
+
+export interface StockMovementInput {
+  product_id: UUID;
+  transaction_type: ManualMovementType;
+  /** Positive for PURCHASE, RETURN and DAMAGE; signed and non-zero for ADJUSTMENT. */
+  quantity: number;
+  notes: string | null;
+}
+
+export interface StockMovementResult {
+  movement: StockMovement;
+  stock: StockLevel;
+}
