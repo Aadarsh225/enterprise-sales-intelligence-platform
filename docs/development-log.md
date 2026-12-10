@@ -2039,3 +2039,39 @@ Track stock per product, record every stock change, flag low stock and stop orde
 ### Status
 
 Day 15 completed.
+
+## Day 16 – Employees, Departments and Sales Targets
+
+### Objective
+
+Model the sales organization: departments and employees, monthly sales targets, and the salesperson credited on each order.
+
+### Work Completed
+
+1. **Migrations.**
+   - `orders.salesperson_id`: an optional, indexed reference to `employees`. Existing orders keep no salesperson.
+   - New `employee:*` and `target:*` permissions, granted to match the API: every role reads, ADMIN and MANAGER create and update, ADMIN deletes.
+2. **Backend APIs.**
+   - `/departments`: unique names and employee counts.
+   - `/employees`: unique codes and emails, filters, active-department checks, and a future hire date is refused.
+   - `/sales-targets`: one target per employee or department and month. Achieved value and progress are computed from non-cancelled orders credited to the salesperson.
+   - Records with history (orders, targets, employees) cannot be deleted; deactivate them instead.
+3. **Orders.** They accept an optional active salesperson. A PUT that omits the field keeps the current one, so the existing contract is unchanged.
+4. **Frontend.**
+   - New Employees, Departments and Sales targets pages, with progress bars on targets.
+   - A salesperson picker in the order form, and the salesperson shown in order details.
+   - The settings permission table lists the new permissions.
+
+### Test Results
+
+- Backend pytest: 835 passed. The new `tests/test_organization.py` has 45 tests, and the permission matrix now also covers employees and sales targets.
+- TypeScript, ESLint and `next build`: clean.
+- End-to-end: 11 suites, all passing, including the new `check_organization.mjs` (69 checks). The RBAC and UX suites expect the new permissions and pages.
+
+### Database Notes
+
+- The two additive migrations were applied to `nexasales_db`, `nexasales_test` and `nexasales_e2e_test`. No existing rows were changed or removed.
+
+### Status
+
+Day 16 completed.
