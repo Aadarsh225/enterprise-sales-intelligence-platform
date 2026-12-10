@@ -18,7 +18,15 @@ import { customersApi } from "@/lib/api/customers";
 import { ordersApi } from "@/lib/api/orders";
 import { productsApi } from "@/lib/api/products";
 import type { Order, OrderInput } from "@/lib/api/types";
-import { customerName, formatCurrency, formatDate, ORDER_STATUS_LABELS, ORDER_STATUS_STYLES } from "@/lib/format";
+import {
+  customerName,
+  formatCurrency,
+  formatDate,
+  ORDER_PAYMENT_STATUS_LABELS,
+  ORDER_PAYMENT_STATUS_STYLES,
+  ORDER_STATUS_LABELS,
+  ORDER_STATUS_STYLES,
+} from "@/lib/format";
 import { useApiData } from "@/lib/hooks/useApiData";
 import { useSubmitLock } from "@/lib/hooks/useSubmitLock";
 
@@ -64,7 +72,7 @@ function Orders() {
       (orders.data ?? []).filter((o) => {
         if (!term) return true;
         const customer = customerById.get(o.customer_id);
-        const haystack = [o.order_number, ORDER_STATUS_LABELS[o.status], customer ? customerName(customer) : "", customer?.customer_code]
+        const haystack = [o.order_number, ORDER_STATUS_LABELS[o.status], ORDER_PAYMENT_STATUS_LABELS[o.payment_status], customer ? customerName(customer) : "", customer?.customer_code]
           .filter(Boolean)
           .join(" ")
           .toLowerCase();
@@ -172,6 +180,7 @@ function Orders() {
                   <th className="px-6 py-4 text-right">Items</th>
                   <th className="px-6 py-4 text-right">Total</th>
                   <th className="px-6 py-4">Status</th>
+                  <th className="px-6 py-4">Payment</th>
                   <th className="px-6 py-4 text-right">Actions</th>
                 </tr>
               </thead>
@@ -186,6 +195,14 @@ function Orders() {
                     <td className="px-6 py-4">
                       <span className={`px-3 py-1 rounded-full text-xs font-medium ${ORDER_STATUS_STYLES[order.status]}`}>
                         {ORDER_STATUS_LABELS[order.status]}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4">
+                      <span
+                        className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap ${ORDER_PAYMENT_STATUS_STYLES[order.payment_status]}`}
+                        title={`Paid ${formatCurrency(order.amount_paid)}, balance ${formatCurrency(order.balance_due)}`}
+                      >
+                        {ORDER_PAYMENT_STATUS_LABELS[order.payment_status]}
                       </span>
                     </td>
                     <td className="px-6 py-4">
