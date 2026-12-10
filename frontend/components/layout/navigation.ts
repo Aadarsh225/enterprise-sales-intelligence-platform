@@ -1,4 +1,7 @@
 import {
+  Building2,
+  Goal,
+  IdCard,
   ChartNoAxesCombined,
   CreditCard,
   LayoutDashboard,
@@ -28,6 +31,9 @@ export const workspaceNavigation: NavItem[] = [
   { name: "Inventory", href: "/inventory", icon: Warehouse, description: "Stock levels and movements" },
   { name: "Orders", href: "/orders", icon: ShoppingCart, description: "Create and track orders" },
   { name: "Payments", href: "/payments", icon: CreditCard, description: "Payments received and pending" },
+  { name: "Employees", href: "/employees", icon: IdCard, description: "People and salespeople" },
+  { name: "Departments", href: "/departments", icon: Building2, description: "Teams in your organization" },
+  { name: "Sales targets", href: "/targets", icon: Goal, description: "Monthly targets and progress" },
   { name: "Analytics", href: "/analytics", icon: ChartNoAxesCombined, description: "Sales analytics" },
 ];
 
