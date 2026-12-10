@@ -1937,3 +1937,33 @@ Connect the Next.js frontend to the FastAPI backend with real data, secure authe
 ### Status
 
 Day 12 frontend and backend integration completed.
+
+## Day 13 – Categories and Suppliers
+
+### Objective
+
+Finish the product catalogue: manage categories and suppliers through the API and the frontend, and stop asking users to type raw IDs in the product form.
+
+### Work Completed
+
+1. **Backend APIs.**
+   - Added `/categories` and `/suppliers` with list, get, create, update and delete.
+   - Category names are unique ignoring case, and supplier codes are unique; duplicates return 409.
+   - Lists include `product_count`. Deleting a category or supplier that products still use returns 409.
+   - Both follow the product rules: every role can read, ADMIN and MANAGER can create and update, and only ADMIN can delete. No new permissions were invented.
+2. **Frontend.**
+   - New Categories and Suppliers pages with search, forms, field errors and delete confirmation.
+   - The product form now uses category and supplier dropdowns.
+   - The product list shows each product's category, and the details dialog shows category and supplier names.
+   - Controls are hidden according to the user's product permissions.
+3. **Tooling.** ESLint now ignores generated `.next` output anywhere in the tree. A stray nested build folder had made lint fail.
+
+### Test Results
+
+- Backend pytest: 622 passed. New `tests/test_catalog.py` covers CRUD, validation, duplicates, delete protection and every role.
+- TypeScript, ESLint and `next build`: clean.
+- End-to-end: 8 suites, 351 checks, all passing, including the new `check_catalog.mjs` (50 checks).
+
+### Status
+
+Day 13 completed.

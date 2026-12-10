@@ -57,6 +57,12 @@ All identifiers are UUID strings.
 | `GET /products`, `GET /products/{id}` | all four roles | product(s) |
 | `POST /products`, `PUT /products/{id}` | ADMIN, MANAGER | `product_code` (3–30), `name` (2–200), optional `description`, `sku`, `category_id`, `supplier_id`; `unit_price`, `cost_price` (> 0, two decimals), `quantity_on_hand` (≥ 0), `is_active` |
 | `DELETE /products/{id}` | ADMIN | 409 if the product is on an order |
+| `GET /categories`, `GET /categories/{id}` | all four roles | categories with `product_count` (added Day 13) |
+| `POST /categories`, `PUT /categories/{id}` | ADMIN, MANAGER | `name` (2–100, unique ignoring case), optional `description`, `is_active` |
+| `DELETE /categories/{id}` | ADMIN | 409 if products use the category |
+| `GET /suppliers`, `GET /suppliers/{id}` | all four roles | suppliers with `product_count` (added Day 13) |
+| `POST /suppliers`, `PUT /suppliers/{id}` | ADMIN, MANAGER | `supplier_code` (3–30, unique), `name`, optional `email`, `phone`, `address`, `city`, `country`, `is_active` |
+| `DELETE /suppliers/{id}` | ADMIN | 409 if products use the supplier |
 | `GET /orders`, `GET /orders/{id}` | all four roles | order(s) with items and server-calculated totals |
 | `POST /orders`, `PUT /orders/{id}` | ADMIN, MANAGER, SALES | `customer_id`, `items[{product_id, quantity, unit_price}]` (at least one), `shipping_address`, `billing_address` (≥ 5 chars), optional `notes` |
 | `DELETE /orders/{id}` | ADMIN | |
@@ -115,6 +121,7 @@ Next.js server uses it to reach FastAPI.
 | `/` Dashboard | `GET /orders`, `/customers`, `/products` | See section 3; no invented KPIs |
 | `/customers` | customer CRUD | Search, details dialog, create/edit form with field errors (409 duplicate code mapped to the field), delete confirmation (409 when the customer has orders) |
 | `/products` | product CRUD | Prices kept as decimal strings (at most 2 decimals), 409 duplicate code/SKU and 404 unknown category/supplier mapped to fields |
+| `/categories`, `/suppliers` | catalogue CRUD | Categories and suppliers belong to the product catalogue and use the product permissions (`product:create` etc.). The product form picks them from lists instead of typing IDs, and the product list and details show their names. Deleting one that products still use returns 409; deactivate it instead. |
 | `/orders` | order CRUD + customer/product lists | Customer and product chosen from lists loaded from the API (no free-typed UUIDs), several item lines, quantity 1–2,147,483,647, unit price defaulting to the catalogue price. The form shows an *estimated* total; the toast, list and details show the server's `total_amount`. `?view=<id>` deep-links to an order's details. |
 | `/analytics` | `GET /orders`, `/customers`, `/products` | Orders by status, top products and top customers by order value, all computed from current records. States that trends and growth are not available. |
 | `/settings` | `GET /auth/me` | Name, email, roles, permission matrix and session expiry (read-only; there are no profile endpoints) |
