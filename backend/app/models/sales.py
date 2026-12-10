@@ -67,6 +67,10 @@ class Order(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     total_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     # Addition to the design: the API has always accepted free-text order notes.
     notes: Mapped[str | None] = mapped_column(Text)
+    # Added Day 16: the employee credited with the sale (optional).
+    salesperson_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("employees.id", ondelete="RESTRICT"), index=True
+    )
 
     items: Mapped[list["OrderItem"]] = relationship(
         back_populates="order",
