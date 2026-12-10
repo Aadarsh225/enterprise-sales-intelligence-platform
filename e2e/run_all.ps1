@@ -13,6 +13,7 @@ $suites = @(
     @{ Name = "orders"; Command = { node (Join-Path $here "check_orders.mjs") } },
     @{ Name = "payments"; Command = { node (Join-Path $here "check_payments.mjs") } },
     @{ Name = "inventory"; Command = { node (Join-Path $here "check_inventory.mjs") } },
+    @{ Name = "organization"; Command = { node (Join-Path $here "check_organization.mjs") } },
     @{ Name = "rbac"; Command = { node (Join-Path $here "check_rbac.mjs") } },
     @{ Name = "ux"; Command = { node (Join-Path $here "check_ux.mjs") } }
 )

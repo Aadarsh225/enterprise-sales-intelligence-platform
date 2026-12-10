@@ -8,15 +8,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Enforced matrix (mirrors require_role() in the backend and its tests).
 const EXPECTED = {
-  admin: { roles: ["ADMIN"], customer: "CRUD", product: "CRUD", order: "CRUD" },
-  manager: { roles: ["MANAGER"], customer: "CRU", product: "CRU", order: "CRU" },
-  sales: { roles: ["SALES"], customer: "CRU", product: "R", order: "CRU" },
-  analyst: { roles: ["ANALYST"], customer: "R", product: "R", order: "R" },
-  norole: { roles: [], customer: "", product: "", order: "" },
+  admin: { roles: ["ADMIN"], customer: "CRUD", product: "CRUD", order: "CRUD", employee: "CRUD", target: "CRUD" },
+  manager: { roles: ["MANAGER"], customer: "CRU", product: "CRU", order: "CRU", employee: "CRU", target: "CRU" },
+  sales: { roles: ["SALES"], customer: "CRU", product: "R", order: "CRU", employee: "R", target: "R" },
+  analyst: { roles: ["ANALYST"], customer: "R", product: "R", order: "R", employee: "R", target: "R" },
+  norole: { roles: [], customer: "", product: "", order: "", employee: "", target: "" },
 };
 const LETTER = { create: "C", read: "R", update: "U", delete: "D" };
 const expectedPermissions = (role) =>
-  ["customer", "order", "product"]
+  ["customer", "employee", "order", "product", "target"]
     .flatMap((res) => ["create", "delete", "read", "update"].filter((a) => EXPECTED[role][res].includes(LETTER[a])).map((a) => `${res}:${a}`))
     .sort();
 

@@ -12,7 +12,7 @@ try {
 
   console.log("== Every navigation link resolves ==");
   const links = await b.eval("[...new Set([...document.querySelectorAll('a[href^=\"/\"]')].map(a => a.getAttribute('href')))]");
-  check("sidebar exposes the expected links", ["/", "/customers", "/products", "/categories", "/suppliers", "/inventory", "/orders", "/payments", "/analytics", "/settings"].every((h) => links.includes(h)), JSON.stringify(links));
+  check("sidebar exposes the expected links", ["/", "/customers", "/products", "/categories", "/suppliers", "/inventory", "/orders", "/payments", "/employees", "/departments", "/targets", "/analytics", "/settings"].every((h) => links.includes(h)), JSON.stringify(links));
   for (const href of links) {
     const r = await fetch(`${BASE}${href}`, { redirect: "manual" });
     // Without a session the proxy redirects to /login; a broken link would be a 404.
@@ -48,7 +48,9 @@ try {
   await b.waitFor("document.querySelector('[data-testid=permissions-table]')", 20000);
   const s = await b.text();
   check("settings shows email and role", s.includes("e2e-admin@nexasales-test.example.com") && s.includes("ADMIN"));
-  check("admin has every permission cell allowed", (await b.eval("document.querySelectorAll('[data-testid=permissions-table] tbody td span.text-green-700').length")) === 12);
+  const cells = await b.eval("[...document.querySelectorAll('[data-testid=permissions-table] tbody td span')].map(s => s.classList.contains('text-green-700'))");
+  // 5 resources (customers, products, orders, employees, sales targets) x 4 actions.
+  check("admin has every permission cell allowed", cells.length === 20 && cells.every(Boolean), `${cells.filter(Boolean).length}/${cells.length}`);
   check("header title follows the page", (await b.eval("document.querySelector('header h2')?.innerText")) === "Settings");
 
   console.log("== 404 page ==");
@@ -58,7 +60,7 @@ try {
 
   console.log("== Phone-width layout (375px) ==");
   await b.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 800, deviceScaleFactor: 2, mobile: true });
-  for (const path of ["/", "/customers", "/products", "/categories", "/suppliers", "/inventory", "/orders", "/payments", "/analytics", "/settings"]) {
+  for (const path of ["/", "/customers", "/products", "/categories", "/suppliers", "/inventory", "/orders", "/payments", "/employees", "/departments", "/targets", "/analytics", "/settings"]) {
     await b.goto(path);
     await b.waitFor("document.querySelector('main') && !document.body.innerText.includes('Loading')", 20000);
     await sleep(300);
