@@ -65,13 +65,23 @@ All identifiers are UUID strings.
 | `DELETE /suppliers/{id}` | ADMIN | 409 if products use the supplier |
 | `GET /orders`, `GET /orders/{id}` | all four roles | order(s) with items and server-calculated totals |
 | `POST /orders`, `PUT /orders/{id}` | ADMIN, MANAGER, SALES | `customer_id`, `items[{product_id, quantity, unit_price}]` (at least one), `shipping_address`, `billing_address` (≥ 5 chars), optional `notes` |
-| `DELETE /orders/{id}` | ADMIN | |
+| `DELETE /orders/{id}` | ADMIN | 409 if the order has payments |
+| `GET /payments`, `GET /payments/{id}` | all four roles | payment(s), newest first; `?order_id=<uuid>` filters by order (added Day 14) |
+| `POST /payments` | ADMIN, MANAGER, SALES | `order_id`, `payment_method` (`CASH`/`CARD`/`BANK_TRANSFER`/`ONLINE`/`OTHER`), `payment_status` (default `COMPLETED`), `amount` (> 0, two decimals), optional `payment_reference` (3–100, unique; generated when omitted) and `transaction_date` (not in the future). 409 for a cancelled order; 422 if completed plus pending payments would exceed the order total |
+| `PUT /payments/{id}` | ADMIN, MANAGER, SALES | same fields without `order_id`. Only pending payments can be edited; PENDING can become COMPLETED, FAILED or CANCELLED, COMPLETED can only become REFUNDED; other changes return 409 |
+| `DELETE /payments/{id}` | ADMIN | 409 for COMPLETED or REFUNDED payments, which are kept as financial records |
 
 Order responses also include `order_date` (ISO 8601 with time zone), added on
 Day 12 for the dashboard's recent-orders table and monthly chart. The field is
 additive; existing clients are unaffected.
 
-The backend has no endpoints for categories, suppliers, payments, revenue
+Since Day 14 order responses also carry a payment summary, again additively:
+`amount_paid` (completed payments), `amount_pending` (pending payments),
+`balance_due` (`total_amount` minus `amount_paid`, never below zero) and
+`payment_status` (`UNPAID`, `PARTIALLY_PAID` or `PAID`). An order total cannot be
+reduced below the amount already paid or pending (409).
+
+The backend has no endpoints for revenue
 analytics or period-over-period metrics. The dashboard therefore shows:
 
 | Widget | Source |
@@ -123,6 +133,7 @@ Next.js server uses it to reach FastAPI.
 | `/products` | product CRUD | Prices kept as decimal strings (at most 2 decimals), 409 duplicate code/SKU and 404 unknown category/supplier mapped to fields |
 | `/categories`, `/suppliers` | catalogue CRUD | Categories and suppliers belong to the product catalogue and use the product permissions (`product:create` etc.). The product form picks them from lists instead of typing IDs, and the product list and details show their names. Deleting one that products still use returns 409; deactivate it instead. |
 | `/orders` | order CRUD + customer/product lists | Customer and product chosen from lists loaded from the API (no free-typed UUIDs), several item lines, quantity 1–2,147,483,647, unit price defaulting to the catalogue price. The form shows an *estimated* total; the toast, list and details show the server's `total_amount`. `?view=<id>` deep-links to an order's details. |
+| `/payments` | `GET /payments`; order details use `GET/POST/PUT/DELETE /payments` | Order details show the payment status, amount paid, pending payments and balance due, list the order's payments and let permitted users record a payment (amount defaults to the open balance, which excludes pending payments), complete, fail or cancel a pending payment, refund a completed one, or delete one that is not a financial record. The orders list has a Payment column. `/payments` is a read-only, searchable register whose rows link to their orders. |
 | `/analytics` | `GET /orders`, `/customers`, `/products` | Orders by status, top products and top customers by order value, all computed from current records. States that trends and growth are not available. |
 | `/settings` | `GET /auth/me` | Name, email, roles, permission matrix and session expiry (read-only; there are no profile endpoints) |
 
@@ -137,6 +148,7 @@ The backend enforces access with `require_role(...)` on every endpoint. Its seed
 | Customers | ADMIN, MANAGER, SALES, ANALYST | ADMIN, MANAGER, SALES | ADMIN |
 | Products | ADMIN, MANAGER, SALES, ANALYST | ADMIN, MANAGER | ADMIN |
 | Orders | ADMIN, MANAGER, SALES, ANALYST | ADMIN, MANAGER, SALES | ADMIN |
+| Payments (use the order permissions) | ADMIN, MANAGER, SALES, ANALYST | ADMIN, MANAGER, SALES | ADMIN |
 
 `GET /auth/me` returns the user's active roles and permission names, read from PostgreSQL. The backend tests in `tests/test_permissions.py` assert that these permissions equal the enforced matrix for every role.
 
@@ -154,7 +166,7 @@ A user without a role sees a notice instead of failing silently. Hidden controls
 - **End to end:** `e2e/` drives headless Chrome against the production build and the backend, using a separate `nexasales_e2e_test` database. It covers:
   - auth;
   - the dashboard;
-  - customers, products and orders;
+  - customers, products, categories, suppliers, orders and payments;
   - RBAC for all four roles and a user without a role;
   - navigation, the 404 page and a 375 px layout.
 
