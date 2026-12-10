@@ -452,7 +452,13 @@ PUBLIC_OPERATIONS = {
 
 EXPECTED_OPERATIONS = PUBLIC_OPERATIONS | {("get", f"{API}/auth/me")} | {
     (method, path)
-    for resource, item in (("customers", "customer_id"), ("products", "product_id"), ("orders", "order_id"))
+    for resource, item in (
+        ("customers", "customer_id"),
+        ("products", "product_id"),
+        ("orders", "order_id"),
+        ("categories", "category_id"),
+        ("suppliers", "supplier_id"),
+    )
     for method, path in (
         ("get", f"{API}/{resource}"),
         ("post", f"{API}/{resource}"),
