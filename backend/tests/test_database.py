@@ -156,8 +156,9 @@ def test_seeded_roles_and_permission_counts(db):
         ).all()
     )
 
-    assert counts == {"ADMIN": 12, "MANAGER": 9, "SALES": 7, "ANALYST": 3}
-    assert db.scalar(select(func.count()).select_from(Permission)) == 12
+    # Day 16 added employee:* and target:* (8 permissions).
+    assert counts == {"ADMIN": 20, "MANAGER": 15, "SALES": 9, "ANALYST": 5}
+    assert db.scalar(select(func.count()).select_from(Permission)) == 20
 
 
 def test_migrations_downgrade_and_upgrade_cleanly():

@@ -10,7 +10,7 @@ The expected rules below mirror the require_role() dependencies in
 app/api/customers.py, app/api/products.py and app/api/orders.py.
 """
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import jwt
@@ -30,6 +30,7 @@ from app.core.permissions import (
 from app.core.security import create_access_token
 from app.main import app
 from app.models import Customer, Order, OrderItem, Permission, Product, Role, RolePermission, User
+from app.models.organization import Department, Employee, SalesTarget
 
 
 API = settings.API_V1_PREFIX
@@ -63,6 +64,29 @@ RULES = {
         "update": {"ADMIN", "MANAGER", "SALES"},
         "delete": {"ADMIN"},
     },
+    # Added Day 16. Departments use the same rules as employees.
+    "employees": {
+        "list": {"ADMIN", "MANAGER", "SALES", "ANALYST"},
+        "get": {"ADMIN", "MANAGER", "SALES", "ANALYST"},
+        "create": {"ADMIN", "MANAGER"},
+        "update": {"ADMIN", "MANAGER"},
+        "delete": {"ADMIN"},
+    },
+    "sales-targets": {
+        "list": {"ADMIN", "MANAGER", "SALES", "ANALYST"},
+        "get": {"ADMIN", "MANAGER", "SALES", "ANALYST"},
+        "create": {"ADMIN", "MANAGER"},
+        "update": {"ADMIN", "MANAGER"},
+        "delete": {"ADMIN"},
+    },
+}
+# Permission resource name (permissions.resource) for each RULES key.
+PERMISSION_RESOURCE = {
+    "customers": "customer",
+    "products": "product",
+    "orders": "order",
+    "employees": "employee",
+    "sales-targets": "target",
 }
 
 client = TestClient(app)
@@ -101,11 +125,28 @@ def seeded(db, make_customer, make_product):
         ],
     )
     db.add(order)
+    # The department keeps an employee, so only the employee and target are deleted.
+    department = Department(name="Sales")
+    employee = Employee(
+        employee_code="EMP-001",
+        department=department,
+        first_name="Dana",
+        last_name="Seller",
+        email="dana@example.com",
+        hire_date=date(2024, 1, 15),
+    )
+    db.add_all([department, employee])
+    db.flush()
+    target = SalesTarget(department_id=department.id, target_period=date(2026, 1, 1), target_amount=Decimal("1000.00"))
+    db.add(target)
     db.commit()
     return {
         "customers": customer.id,
         "products": product.id,
         "orders": order.id,
+        "employees": employee.id,
+        "sales-targets": target.id,
+        "department": department.id,
         "order_customer": order_customer.id,
         "order_product": order_product.id,
     }
@@ -142,15 +183,35 @@ def order_payload(seeded: dict, quantity: int = 2) -> dict:
 
 # "create" adds a second record; "update" changes the seeded one, keeping its
 # own code so that no 409 can occur.
+def employee_payload(seeded: dict, code: str = "EMP-002", email: str = "sam@example.com", job_title: str | None = None) -> dict:
+    return {
+        "employee_code": code,
+        "department_id": str(seeded["department"]),
+        "first_name": "Sam",
+        "last_name": "Seller",
+        "email": email,
+        "job_title": job_title,
+        "hire_date": "2024-03-01",
+    }
+
+
+def target_payload(seeded: dict, amount: str = "500.00") -> dict:
+    return {"department_id": str(seeded["department"]), "target_period": "2026-02-01", "target_amount": amount}
+
+
 CREATE_BODY = {
     "customers": lambda s: customer_payload("CUST-002"),
     "products": lambda s: product_payload("PRD-002"),
     "orders": lambda s: order_payload(s),
+    "employees": lambda s: employee_payload(s),
+    "sales-targets": lambda s: target_payload(s),
 }
 UPDATE_BODY = {
     "customers": lambda s: customer_payload("CUST-001", company_name="Changed Ltd"),
     "products": lambda s: product_payload("PRD-001", unit_price=99.0),
     "orders": lambda s: order_payload(s, quantity=7),
+    "employees": lambda s: employee_payload(s, "EMP-001", "dana@example.com", job_title="Team Lead"),
+    "sales-targets": lambda s: {"department_id": str(s["department"]), "target_period": "2026-01-01", "target_amount": "1500.00"},
 }
 
 
@@ -180,6 +241,12 @@ def snapshot(db, resource: str) -> list:
     if resource == "products":
         rows = db.scalars(select(Product).order_by(Product.product_code))
         return [(p.id, p.product_code, p.unit_price) for p in rows]
+    if resource == "employees":
+        rows = db.scalars(select(Employee).order_by(Employee.employee_code))
+        return [(e.id, e.employee_code, e.job_title) for e in rows]
+    if resource == "sales-targets":
+        rows = db.scalars(select(SalesTarget).order_by(SalesTarget.target_period))
+        return [(t.id, t.target_period, t.target_amount) for t in rows]
     rows = db.scalars(select(Order).order_by(Order.order_number))
     return [(o.id, o.total_amount, [(i.product_id, i.quantity) for i in o.items]) for o in rows]
 
@@ -203,7 +270,8 @@ def test_seeded_permission_grants_match_rules(db):
         .join(RolePermission, RolePermission.role_id == Role.id)
         .join(Permission, Permission.id == RolePermission.permission_id)
     ).all()
-    granted = {(role, f"{resource}s", action) for role, resource, action in rows}
+    rules_key = {name: key for key, name in PERMISSION_RESOURCE.items()}
+    granted = {(role, rules_key[resource], action) for role, resource, action in rows}
 
     action_for = {"list": "read", "get": "read", "create": "create", "update": "update", "delete": "delete"}
     expected = {
@@ -537,7 +605,6 @@ def test_cli_main_grants_role_used_by_api(make_user, seeded, db, capsys):
 # --------------------------------------------------------------------------- #
 
 ME_URL = f"{API}/auth/me"
-PERMISSION_RESOURCE = {"customers": "customer", "products": "product", "orders": "order"}
 PERMISSION_ACTION = {"list": "read", "get": "read", "create": "create", "update": "update", "delete": "delete"}
 
 
