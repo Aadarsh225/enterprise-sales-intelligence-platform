@@ -2,6 +2,8 @@ import {
   ChartNoAxesCombined,
   LayoutDashboard,
   Package,
+  Tags,
+  Truck,
   Settings,
   ShoppingCart,
   Users,
@@ -19,6 +21,8 @@ export const workspaceNavigation: NavItem[] = [
   { name: "Dashboard", href: "/", icon: LayoutDashboard, description: "Welcome back to NexaSales" },
   { name: "Customers", href: "/customers", icon: Users, description: "Manage customer records" },
   { name: "Products", href: "/products", icon: Package, description: "Manage the product catalogue" },
+  { name: "Categories", href: "/categories", icon: Tags, description: "Group products into categories" },
+  { name: "Suppliers", href: "/suppliers", icon: Truck, description: "Manage product suppliers" },
   { name: "Orders", href: "/orders", icon: ShoppingCart, description: "Create and track orders" },
   { name: "Analytics", href: "/analytics", icon: ChartNoAxesCombined, description: "Sales analytics" },
 ];
