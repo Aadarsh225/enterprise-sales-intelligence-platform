@@ -2003,3 +2003,39 @@ Record payments against orders, so each order shows how much has been paid and w
 ### Status
 
 Day 14 completed.
+
+## Day 15 – Inventory
+
+### Objective
+
+Track stock per product, record every stock change, flag low stock and stop orders from selling stock that is not there.
+
+### Work Completed
+
+1. **Inventory rules** (`app/services/inventory.py`).
+   - Every stock change writes a signed entry to `inventory_transactions` (positive in, negative out).
+   - Stock rows are locked in product order before changing, so concurrent orders cannot oversell or deadlock.
+   - Stock out beyond the available quantity returns 409 with the product code and the available amount.
+   - A product is low on stock when available units are at or below its reorder level (0 means not tracked).
+2. **Orders.** Creating an order deducts stock as a SALE, editing moves only the difference (SALE or RETURN) and deleting returns it. A refused order leaves stock and ledger untouched.
+3. **Products.** Opening stock and quantity changes from the product form are recorded as adjustments. Deleting a product (still only allowed when it is on no order) removes its ledger.
+4. **Inventory API.** `/inventory` stock levels with a low-stock filter, reorder levels, and `/inventory/movements` for the ledger and for stock in (purchase, return), stock out (damage) and signed adjustments. It follows the product permissions.
+5. **Frontend.**
+   - New Inventory page with stock badges, a low-stock filter, movement and reorder dialogs, and per-product history.
+   - The order form shows units in stock.
+
+### Test Results
+
+- Backend pytest: 710 passed, including 47 new tests in `tests/test_inventory.py`. One product test now expects the stock its order takes.
+- TypeScript, ESLint and `next build`: clean.
+- End-to-end: 10 suites, all passing, including the new `check_inventory.mjs` (58 checks). The dashboard fixture now stocks enough units for its orders.
+- The developer database `nexasales_db` was not modified.
+
+### Notes
+
+- No migration was needed: the `inventory` and `inventory_transactions` tables already existed.
+- Reserved quantities are always 0 for now; orders deduct stock directly.
+
+### Status
+
+Day 15 completed.
