@@ -1967,3 +1967,39 @@ Finish the product catalogue: manage categories and suppliers through the API an
 ### Status
 
 Day 13 completed.
+
+## Day 14 – Payments
+
+### Objective
+
+Record payments against orders, so each order shows how much has been paid and what is still due.
+
+### Work Completed
+
+1. **Backend rules** (`app/services/payments.py`).
+   - Methods: cash, card, bank transfer, online, other. Statuses: pending, completed, failed, refunded, cancelled.
+   - Completed and pending payments together may not exceed the order total (422). The order row is locked while this is checked, so two requests cannot overpay an order.
+   - A pending payment can be completed, failed or cancelled; a completed payment can only be refunded. Only pending payments can be edited.
+   - Completed and refunded payments are financial records and cannot be deleted. Cancelled orders accept no payments.
+   - References are unique; one is generated (`PAY-YYYYMMDD-XXXXXXXX`) when none is given. Transaction dates cannot be in the future.
+2. **Backend API.** `/payments` with list (optionally by order), get, create, update and delete. Payments use the order permissions, so no new permissions were added.
+3. **Orders.** Order responses gained `amount_paid`, `amount_pending`, `balance_due` and `payment_status` (additive). An order with payments cannot be deleted, and its total cannot drop below the amount paid or pending.
+4. **Frontend.**
+   - Order details show the payment summary and the order's payments. Permitted users can record a payment and complete, fail, cancel, refund or delete payments, as the rules allow.
+   - The orders list has a Payment column.
+   - A new `/payments` page lists all payments, with search and links to their orders.
+
+### Test Results
+
+- Backend pytest: 663 passed, including 41 new payment tests in `tests/test_payments.py`.
+- TypeScript, ESLint and `next build`: clean.
+- End-to-end: 9 suites, 425 checks, all passing, including the new `check_payments.mjs` (65 checks).
+- The developer database `nexasales_db` was not modified.
+
+### Notes
+
+- Completed and refunded payments are never deleted, so E2E runs leave those orders in the E2E database; `e2e\backend.py --reset` clears it.
+
+### Status
+
+Day 14 completed.
