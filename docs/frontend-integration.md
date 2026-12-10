@@ -75,6 +75,15 @@ All identifiers are UUID strings.
 | `PUT /inventory/{product_id}/reorder-level` | ADMIN, MANAGER | `{reorder_level}` (≥ 0; 0 turns the low-stock flag off). Low stock means available units at or below the level |
 | `GET /inventory/movements` | all four roles | the inventory ledger, newest first; `?product_id=` filters. Quantities are signed (+ in, − out); order sales carry `reference_type` `ORDER` and the order id |
 | `POST /inventory/movements` | ADMIN, MANAGER | `product_id`, `transaction_type` (`PURCHASE`, `RETURN`, `DAMAGE` with a positive `quantity`; `ADJUSTMENT` with a signed, non-zero one), optional `notes` (≤ 500). 409 when stock out exceeds available stock. Returns `{movement, stock}` |
+| `GET /departments`, `GET /departments/{id}` | all four roles | departments with `employee_count` (added Day 16) |
+| `POST /departments`, `PUT /departments/{id}` | ADMIN, MANAGER | `name` (2–100, unique ignoring case), optional `description`, `is_active` |
+| `DELETE /departments/{id}` | ADMIN | 409 if the department has employees or sales targets |
+| `GET /employees`, `GET /employees/{id}` | all four roles | employees with `department_name` and `full_name`; `?department_id=` and `?is_active=` filter |
+| `POST /employees`, `PUT /employees/{id}` | ADMIN, MANAGER | `employee_code` (3–30, unique), `department_id` (must be active when newly assigned), `first_name`, `last_name`, `email` (unique, stored in lower case), optional `phone`, `job_title`, `hire_date` (not in the future), `is_active` |
+| `DELETE /employees/{id}` | ADMIN | 409 if the employee is a salesperson on orders or has sales targets |
+| `GET /sales-targets`, `GET /sales-targets/{id}` | all four roles | targets with `achieved_amount`, `order_count` and `progress_percent` computed from non-cancelled orders in the month (UTC) credited to the employee, or to the department's employees; `?period=`, `?employee_id=`, `?department_id=` filter |
+| `POST /sales-targets`, `PUT /sales-targets/{id}` | ADMIN, MANAGER | exactly one of `employee_id` or `department_id`, `target_period` (any day; stored as the month start), `target_amount` (> 0). One target per owner and month (409) |
+| `DELETE /sales-targets/{id}` | ADMIN | |
 
 Order responses also include `order_date` (ISO 8601 with time zone), added on
 Day 12 for the dashboard's recent-orders table and monthly chart. The field is
@@ -91,6 +100,11 @@ quantity (409 "Insufficient stock for <code>: N available, M requested" when
 there is not enough), editing moves only the difference and deleting returns
 it. Product create and update record their `quantity_on_hand` changes in the
 ledger as adjustments, and deleting a product removes its ledger.
+
+Since Day 16 orders accept an optional `salesperson_id` (an active employee;
+404 "Salesperson not found", 422 "Salesperson is inactive") and return it.
+On update, leaving the field out keeps the current salesperson and `null`
+clears it, so existing clients are unaffected.
 
 The backend has no endpoints for revenue
 analytics or period-over-period metrics. The dashboard therefore shows:
@@ -146,6 +160,7 @@ Next.js server uses it to reach FastAPI.
 | `/orders` | order CRUD + customer/product lists | Customer and product chosen from lists loaded from the API (no free-typed UUIDs), several item lines, quantity 1–2,147,483,647, unit price defaulting to the catalogue price. The form shows an *estimated* total; the toast, list and details show the server's `total_amount`. `?view=<id>` deep-links to an order's details. |
 | `/payments` | `GET /payments`; order details use `GET/POST/PUT/DELETE /payments` | Order details show the payment status, amount paid, pending payments and balance due, list the order's payments and let permitted users record a payment (amount defaults to the open balance, which excludes pending payments), complete, fail or cancel a pending payment, refund a completed one, or delete one that is not a financial record. The orders list has a Payment column. `/payments` is a read-only, searchable register whose rows link to their orders. |
 | `/inventory` | `GET /inventory`, `GET/POST /inventory/movements`, `PUT /inventory/{id}/reorder-level` | Stock per product with In stock / Low stock / Out of stock badges, a low-stock filter and search. Users with `product:update` record stock in, stock out and adjustments and set reorder levels; everyone can open a product's ledger, whose sales link to their orders. The order form shows units in stock for each product. |
+| `/employees`, `/departments`, `/targets` | employee, department and sales target CRUD | Employees are picked from active departments; departments and employees with history cannot be deleted (deactivate them). Targets are set per employee or department and month and show target, achieved value, order count and a progress bar, all from the API. The order form offers active employees as salesperson and order details show who is credited. Controls follow `employee:*` and `target:*`. |
 | `/analytics` | `GET /orders`, `/customers`, `/products` | Orders by status, top products and top customers by order value, all computed from current records. States that trends and growth are not available. |
 | `/settings` | `GET /auth/me` | Name, email, roles, permission matrix and session expiry (read-only; there are no profile endpoints) |
 
@@ -162,6 +177,8 @@ The backend enforces access with `require_role(...)` on every endpoint. Its seed
 | Orders | ADMIN, MANAGER, SALES, ANALYST | ADMIN, MANAGER, SALES | ADMIN |
 | Payments (use the order permissions) | ADMIN, MANAGER, SALES, ANALYST | ADMIN, MANAGER, SALES | ADMIN |
 | Inventory (uses the product permissions) | ADMIN, MANAGER, SALES, ANALYST | ADMIN, MANAGER (movements, reorder levels) | — |
+| Employees and departments (`employee:*`, added Day 16) | ADMIN, MANAGER, SALES, ANALYST | ADMIN, MANAGER | ADMIN |
+| Sales targets (`target:*`, added Day 16) | ADMIN, MANAGER, SALES, ANALYST | ADMIN, MANAGER | ADMIN |
 
 `GET /auth/me` returns the user's active roles and permission names, read from PostgreSQL. The backend tests in `tests/test_permissions.py` assert that these permissions equal the enforced matrix for every role.
 
@@ -179,7 +196,7 @@ A user without a role sees a notice instead of failing silently. Hidden controls
 - **End to end:** `e2e/` drives headless Chrome against the production build and the backend, using a separate `nexasales_e2e_test` database. It covers:
   - auth;
   - the dashboard;
-  - customers, products, categories, suppliers, inventory, orders and payments;
+  - customers, products, categories, suppliers, inventory, orders, payments, employees, departments and sales targets;
   - RBAC for all four roles and a user without a role;
   - navigation, the 404 page and a 375 px layout.
 
