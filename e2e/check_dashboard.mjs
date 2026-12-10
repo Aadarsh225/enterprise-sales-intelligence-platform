@@ -36,7 +36,7 @@ try {
   const c1 = (await apiCall(token, "POST", "/customers", { customer_code: `DASH-${tag}-1`, customer_type: "BUSINESS", company_name: "Dashboard Test Co" })).body.data;
   const c2 = (await apiCall(token, "POST", "/customers", { customer_code: `DASH-${tag}-2`, customer_type: "INDIVIDUAL", first_name: "Dana", last_name: "Tester" })).body.data;
   const p1 = (await apiCall(token, "POST", "/products", { product_code: `DASH-${tag}-P1`, name: "Dashboard Widget", unit_price: "12.50", cost_price: "5.00", quantity_on_hand: 10, is_active: true })).body.data;
-  const p2 = (await apiCall(token, "POST", "/products", { product_code: `DASH-${tag}-P2`, name: "Dashboard Gadget", unit_price: "40.00", cost_price: "20.00", quantity_on_hand: 3, is_active: true })).body.data;
+  const p2 = (await apiCall(token, "POST", "/products", { product_code: `DASH-${tag}-P2`, name: "Dashboard Gadget", unit_price: "40.00", cost_price: "20.00", quantity_on_hand: 10, is_active: true })).body.data;
   const addr = "1 Dashboard Road";
   const o1 = await apiCall(token, "POST", "/orders", { customer_id: c1.id, items: [{ product_id: p1.id, quantity: 2, unit_price: "12.50" }, { product_id: p2.id, quantity: 1, unit_price: "40.00" }], shipping_address: addr, billing_address: addr });
   const o2 = await apiCall(token, "POST", "/orders", { customer_id: c2.id, items: [{ product_id: p2.id, quantity: 3, unit_price: "40.00" }], shipping_address: addr, billing_address: addr });
