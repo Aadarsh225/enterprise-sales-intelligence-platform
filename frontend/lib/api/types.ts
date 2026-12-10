@@ -101,6 +101,7 @@ export interface SupplierInput {
   country: string | null;
   is_active: boolean;
 }
+
 export type OrderStatus = "PENDING" | "CONFIRMED" | "PROCESSING" | "SHIPPED" | "DELIVERED" | "CANCELLED";
 
 export interface OrderItem {
@@ -123,7 +124,16 @@ export interface Order {
   notes: string | null;
   /** ISO 8601 timestamp with time zone. */
   order_date: string | null;
+  /** Sum of COMPLETED payments. */
+  amount_paid: number;
+  /** Sum of PENDING payments. */
+  amount_pending: number;
+  /** total_amount minus amount_paid, never below zero. */
+  balance_due: number;
+  payment_status: OrderPaymentStatus;
 }
+
+export type OrderPaymentStatus = "UNPAID" | "PARTIALLY_PAID" | "PAID";
 
 export interface OrderItemInput {
   product_id: UUID;
@@ -137,4 +147,31 @@ export interface OrderInput {
   shipping_address: string;
   billing_address: string;
   notes: string | null;
+}
+
+export type PaymentMethod = "CASH" | "CARD" | "BANK_TRANSFER" | "ONLINE" | "OTHER";
+export type PaymentStatus = "PENDING" | "COMPLETED" | "FAILED" | "REFUNDED" | "CANCELLED";
+
+export interface Payment {
+  id: UUID;
+  order_id: UUID;
+  order_number: string;
+  payment_reference: string;
+  payment_method: PaymentMethod;
+  payment_status: PaymentStatus;
+  amount: number;
+  /** ISO 8601 timestamp with time zone. */
+  transaction_date: string;
+}
+
+export interface PaymentUpdateInput {
+  payment_method: PaymentMethod;
+  payment_status: PaymentStatus;
+  amount: string;
+  payment_reference?: string | null;
+  transaction_date?: string | null;
+}
+
+export interface PaymentInput extends PaymentUpdateInput {
+  order_id: UUID;
 }
