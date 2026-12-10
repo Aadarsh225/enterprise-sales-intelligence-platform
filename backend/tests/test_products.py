@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.core.config import settings
-from app.models import DEFAULT_LOCATION_CODE, Inventory, Product
+from app.models import DEFAULT_LOCATION_CODE, Inventory, InventoryTransaction, Product
 
 
 BASE_URL = f"{settings.API_V1_PREFIX}/products"
@@ -247,7 +247,12 @@ def test_delete_product_used_in_an_order_returns_409(client, admin_headers, crea
     assert response.status_code == 409
     assert response.json()["detail"] == "Product is used in existing orders and cannot be deleted"
     assert stored(db, created["id"]) is not None
-    assert stock(db, created["id"]) == 40  # the stock record was not deleted either
+    # The stock record was not deleted either (40 less the unit the order took),
+    # and the rollback kept the product's ledger.
+    assert stock(db, created["id"]) == 39
+    assert db.scalar(
+        select(func.count()).select_from(InventoryTransaction).where(InventoryTransaction.product_id == uuid.UUID(created["id"]))
+    ) == 1
 
 
 # --------------------------------------------------------------------------- #

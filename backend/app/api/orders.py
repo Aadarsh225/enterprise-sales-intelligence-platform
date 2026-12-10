@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.permissions import require_role
+from app.core.security import parse_user_id
 from app.db.errors import is_foreign_key_violation, money_out, to_money
 from app.db.session import get_db
 from app.models.customers import Customer
@@ -15,6 +16,7 @@ from app.models.products import Product
 from app.models.sales import Order, OrderItem, order_number_seq
 from app.schemas.common import APIResponse
 from app.schemas.order import OrderCreate
+from app.services.inventory import apply_order_change, quantities
 from app.services.payments import committed_amount, payment_summary
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
@@ -23,6 +25,7 @@ NOT_FOUND = "Order not found"
 HAS_PAYMENTS = "Order has payments and cannot be deleted"
 # Largest value a NUMERIC(12,2) column can hold.
 MAX_AMOUNT = Decimal("9999999999.99")
+GONE = "Order references a customer or product that no longer exists"
 
 
 def serialize_order(order: Order) -> dict:
@@ -113,6 +116,7 @@ def create_order(
 
     sequence_number = db.execute(order_number_seq.next_value()).scalar_one()
     new_order = Order(
+        id=uuid.uuid4(),
         order_number=f"ORD-{sequence_number:05d}",
         customer_id=order.customer_id,
         order_status="PENDING",
@@ -125,15 +129,21 @@ def create_order(
     _apply_totals(new_order, total)
     db.add(new_order)
 
-    # The order and all of its items are written in a single transaction:
-    # either everything is stored or nothing is.
+    # The order, its items and the stock it takes are written in a single
+    # transaction: either everything is stored or nothing is.
     try:
+        apply_order_change(
+            db, new_order.id, new_order.order_number, {}, quantities(order.items), user_id=parse_user_id(current_user["sub"])
+        )
         db.commit()
     except IntegrityError as exc:
         db.rollback()
         if is_foreign_key_violation(exc):
             # A customer or product was deleted after it was validated.
-            raise HTTPException(status_code=409, detail="Order references a customer or product that no longer exists")
+            raise HTTPException(status_code=409, detail=GONE)
+        raise
+    except HTTPException:
+        db.rollback()
         raise
 
     return APIResponse(
@@ -193,6 +203,8 @@ def update_order(
             detail="Order total cannot be less than the amount already paid or pending",
         )
 
+    before = quantities(existing.items)
+
     # order_number and status are server-managed and are preserved.
     existing.customer_id = order.customer_id
     existing.shipping_address = order.shipping_address
@@ -205,11 +217,18 @@ def update_order(
     _apply_totals(existing, total)
 
     try:
+        # Only the difference in quantities moves stock.
+        apply_order_change(
+            db, existing.id, existing.order_number, before, quantities(order.items), user_id=parse_user_id(current_user["sub"])
+        )
         db.commit()
     except IntegrityError as exc:
         db.rollback()
         if is_foreign_key_violation(exc):
-            raise HTTPException(status_code=409, detail="Order references a customer or product that no longer exists")
+            raise HTTPException(status_code=409, detail=GONE)
+        raise
+    except HTTPException:
+        db.rollback()
         raise
 
     db.refresh(existing)
@@ -232,6 +251,8 @@ def delete_order(
         raise HTTPException(status_code=409, detail=HAS_PAYMENTS)
     deleted = serialize_order(order)
 
+    # The order's stock goes back on hand, recorded as a RETURN in the ledger.
+    apply_order_change(db, order.id, order.order_number, quantities(order.items), {}, user_id=parse_user_id(current_user["sub"]))
     # Order items are deleted with the order (ON DELETE CASCADE).
     db.delete(order)
     try:

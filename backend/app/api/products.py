@@ -2,14 +2,14 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.permissions import require_role
 from app.db.errors import commit_or_409, is_foreign_key_violation, money_out
 from app.db.session import get_db
-from app.models.inventory import DEFAULT_LOCATION_CODE, Inventory
+from app.models.inventory import DEFAULT_LOCATION_CODE, Inventory, InventoryTransaction
 from app.models.products import Category, Product, Supplier
 from app.schemas.common import APIResponse
 from app.schemas.product import ProductCreate
@@ -163,6 +163,9 @@ def delete_product(
     product = _load(db, product_id)
     deleted = serialize_product(product)
 
+    # Its stock ledger goes with it. If the product is on an order, the commit
+    # below fails and the rollback keeps both the product and its ledger.
+    db.execute(delete(InventoryTransaction).where(InventoryTransaction.product_id == product.id))
     db.delete(product)
     try:
         db.commit()
