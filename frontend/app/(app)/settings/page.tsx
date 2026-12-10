@@ -10,6 +10,8 @@ const RESOURCES = [
   { key: "customer", label: "Customers" },
   { key: "product", label: "Products" },
   { key: "order", label: "Orders" },
+  { key: "employee", label: "Employees & departments" },
+  { key: "target", label: "Sales targets" },
 ] as const;
 const ACTIONS = ["read", "create", "update", "delete"] as const;
 
