@@ -80,3 +80,6 @@ class InventoryTransaction(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         Uuid, ForeignKey("users.id", ondelete="SET NULL")
     )
 
+    # Lets the unit of work insert a new product before its first ledger entry.
+    product: Mapped["Product"] = relationship()  # noqa: F821
+

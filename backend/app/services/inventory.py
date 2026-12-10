@@ -49,6 +49,8 @@ def lock_stock(db: Session, product_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID,
             .where(Inventory.product_id.in_(ids), Inventory.location_code == DEFAULT_LOCATION_CODE)
             .order_by(Inventory.product_id)
             .with_for_update()
+            # Read the locked values even if the rows were loaded earlier in this session.
+            .execution_options(populate_existing=True)
         )
     }
     for product_id in ids:
@@ -137,3 +139,11 @@ def apply_order_change(
             reference_type=ORDER_REFERENCE,
             reference_id=order_id,
         )
+
+
+def set_quantity(db: Session, product_id: uuid.UUID, quantity: int, *, user_id: uuid.UUID | None, notes: str) -> None:
+    """Set the on-hand quantity (product form), recording the change as an ADJUSTMENT."""
+    stock = lock_stock(db, [product_id])[product_id]
+    delta = quantity - stock.quantity_on_hand
+    if delta:
+        apply_movement(db, stock, "ADJUSTMENT", delta, user_id=user_id, notes=notes)

@@ -248,11 +248,11 @@ def test_delete_product_used_in_an_order_returns_409(client, admin_headers, crea
     assert response.json()["detail"] == "Product is used in existing orders and cannot be deleted"
     assert stored(db, created["id"]) is not None
     # The stock record was not deleted either (40 less the unit the order took),
-    # and the rollback kept the product's ledger.
+    # and the rollback kept the product's ledger (opening stock and the sale).
     assert stock(db, created["id"]) == 39
     assert db.scalar(
         select(func.count()).select_from(InventoryTransaction).where(InventoryTransaction.product_id == uuid.UUID(created["id"]))
-    ) == 1
+    ) == 2
 
 
 # --------------------------------------------------------------------------- #

@@ -7,12 +7,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.permissions import require_role
+from app.core.security import parse_user_id
 from app.db.errors import commit_or_409, is_foreign_key_violation, money_out
 from app.db.session import get_db
 from app.models.inventory import DEFAULT_LOCATION_CODE, Inventory, InventoryTransaction
 from app.models.products import Category, Product, Supplier
 from app.schemas.common import APIResponse
 from app.schemas.product import ProductCreate
+from app.services.inventory import set_quantity
 
 router = APIRouter(prefix="/products", tags=["Products"])
 
@@ -78,16 +80,9 @@ def _check_references(db: Session, data: ProductCreate) -> None:
 
 
 def _apply(product: Product, data: ProductCreate) -> None:
+    """Copy the product fields; quantity_on_hand goes through the inventory ledger."""
     for field, value in data.model_dump(exclude={"quantity_on_hand"}).items():
         setattr(product, field, value)
-
-    stock = _stock_record(product)
-    if stock is None:
-        product.inventory.append(
-            Inventory(location_code=DEFAULT_LOCATION_CODE, quantity_on_hand=data.quantity_on_hand)
-        )
-    else:
-        stock.quantity_on_hand = data.quantity_on_hand
 
 
 @router.post("", response_model=APIResponse, status_code=201)
@@ -99,10 +94,21 @@ def create_product(
     _check_unique(db, product)
     _check_references(db, product)
 
-    new_product = Product(inventory=[])
+    new_product = Product(id=uuid.uuid4(), inventory=[])
     _apply(new_product, product)
+    new_product.inventory.append(Inventory(location_code=DEFAULT_LOCATION_CODE, quantity_on_hand=product.quantity_on_hand))
     db.add(new_product)
-    # Product and its stock record are written in one transaction.
+    if product.quantity_on_hand:
+        db.add(
+            InventoryTransaction(
+                product=new_product,
+                transaction_type="ADJUSTMENT",
+                quantity=product.quantity_on_hand,
+                notes="Opening stock",
+                created_by=parse_user_id(current_user["sub"]),
+            )
+        )
+    # Product, stock record and opening ledger entry are written in one transaction.
     commit_or_409(db, unique_detail=DUPLICATE)
 
     return APIResponse(message="Product created successfully", data=serialize_product(new_product))
@@ -148,6 +154,8 @@ def update_product(
     _check_unique(db, product, exclude_id=product_id)
     _check_references(db, product)
 
+    # Lock and adjust stock before changing fields, so the lock's query has nothing to flush.
+    set_quantity(db, existing.id, product.quantity_on_hand, user_id=parse_user_id(current_user["sub"]), notes="Set from the product form")
     _apply(existing, product)
     commit_or_409(db, unique_detail=DUPLICATE)
 
