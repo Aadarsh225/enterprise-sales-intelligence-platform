@@ -26,6 +26,8 @@ STOCK_IN = ("PURCHASE", "RETURN")
 STOCK_OUT = ("DAMAGE",)
 
 ORDER_REFERENCE = "ORDER"
+# Stock is stored as INTEGER.
+MAX_QUANTITY = 2_147_483_647
 
 
 def available(stock: Inventory) -> int:
@@ -87,6 +89,8 @@ def apply_movement(
             detail=f"Insufficient stock for {_product_label(db, stock.product_id)}: "
             f"{available(stock)} available, {-quantity} requested",
         )
+    if stock.quantity_on_hand + quantity > MAX_QUANTITY:
+        raise HTTPException(status_code=422, detail="Stock on hand cannot exceed 2147483647 units")
     stock.quantity_on_hand += quantity
     entry = InventoryTransaction(
         product_id=stock.product_id,
