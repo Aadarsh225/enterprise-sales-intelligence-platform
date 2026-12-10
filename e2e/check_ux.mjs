@@ -12,7 +12,7 @@ try {
 
   console.log("== Every navigation link resolves ==");
   const links = await b.eval("[...new Set([...document.querySelectorAll('a[href^=\"/\"]')].map(a => a.getAttribute('href')))]");
-  check("sidebar exposes the expected links", ["/", "/customers", "/products", "/orders", "/analytics", "/settings"].every((h) => links.includes(h)), JSON.stringify(links));
+  check("sidebar exposes the expected links", ["/", "/customers", "/products", "/categories", "/suppliers", "/orders", "/analytics", "/settings"].every((h) => links.includes(h)), JSON.stringify(links));
   for (const href of links) {
     const r = await fetch(`${BASE}${href}`, { redirect: "manual" });
     // Without a session the proxy redirects to /login; a broken link would be a 404.
@@ -58,7 +58,7 @@ try {
 
   console.log("== Phone-width layout (375px) ==");
   await b.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 800, deviceScaleFactor: 2, mobile: true });
-  for (const path of ["/", "/customers", "/products", "/orders", "/analytics", "/settings"]) {
+  for (const path of ["/", "/customers", "/products", "/categories", "/suppliers", "/orders", "/analytics", "/settings"]) {
     await b.goto(path);
     await b.waitFor("document.querySelector('main') && !document.body.innerText.includes('Loading')", 20000);
     await sleep(300);

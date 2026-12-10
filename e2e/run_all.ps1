@@ -9,6 +9,7 @@ $suites = @(
     @{ Name = "dashboard"; Command = { node (Join-Path $here "check_dashboard.mjs") } },
     @{ Name = "customers"; Command = { node (Join-Path $here "check_customers.mjs") } },
     @{ Name = "products"; Command = { node (Join-Path $here "check_products.mjs") } },
+    @{ Name = "catalog"; Command = { node (Join-Path $here "check_catalog.mjs") } },
     @{ Name = "orders"; Command = { node (Join-Path $here "check_orders.mjs") } },
     @{ Name = "rbac"; Command = { node (Join-Path $here "check_rbac.mjs") } },
     @{ Name = "ux"; Command = { node (Join-Path $here "check_ux.mjs") } }

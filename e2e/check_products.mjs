@@ -10,7 +10,14 @@ const b = await launch();
 const dialogText = () => b.eval("document.querySelector('[role=dialog]')?.innerText ?? ''");
 const submitDialog = () => b.click("[role=dialog] button[type=submit]");
 const closeDialog = async () => { await b.click("[role=dialog] button[aria-label=Close]"); await b.waitFor("!document.querySelector('[role=dialog]')", 5000); };
-const openNew = async () => { await b.clickText("New product"); await b.waitFor("document.querySelector('#product-product_code')", 5000); };
+// The form opens once categories and suppliers have loaded; retry the click until it does.
+const openNew = async () => {
+  for (let i = 0; i < 10; i++) {
+    await b.clickText("New product");
+    if (await b.waitFor("document.querySelector('#product-product_code')", 1500).catch(() => false)) return true;
+  }
+  return false;
+};
 const waitDialog = (text, ms = 10000) => b.waitFor(`document.querySelector('[role=dialog]')?.innerText.includes(${JSON.stringify(text)})`, ms);
 const fillValid = async (code, sku) => {
   await b.fill("#product-product_code", code);
@@ -21,7 +28,11 @@ const fillValid = async (code, sku) => {
   await b.fill("#product-quantity_on_hand", "12");
 };
 
+// A category that exists when the form loads but is deleted before submitting.
+const ghost = (await api("POST", "/categories", { name: `E2E Ghost ${T}` })).body.data;
+
 try {
+  check("ghost category created", Boolean(ghost?.id));
   check("admin signs in", await b.login("admin"));
   await b.goto("/products");
   check("product list loads", await b.waitFor("document.querySelector('table') || document.body.innerText.includes('No products yet')", 20000));
@@ -37,19 +48,21 @@ try {
   await b.fill("#product-unit_price", "1.005");
   await b.fill("#product-cost_price", "0");
   await b.fill("#product-quantity_on_hand", "-1");
-  await b.fill("#product-category_id", "not-a-uuid");
+  await b.fill("#product-category_id", "not-a-uuid"); // not one of the options
   await submitDialog();
   await sleep(300);
   t = await dialogText();
   check("3-decimal price rejected", t.includes("Enter an amount with at most 2 decimal places."));
   check("zero cost rejected", t.includes("Cost price must be greater than 0."));
   check("negative stock rejected", t.includes("Enter a whole number of 0 or more."));
-  check("malformed category UUID rejected", t.includes("Enter a valid category ID (UUID)."));
+  check("forged category id cannot be selected", (await b.eval("document.querySelector('#product-category_id').value")) === "");
   check("invalid form sends no request", (await api("GET", "/products")).body.data.length === before);
 
   console.log("== Unknown category (backend 404) ==");
   await fillValid(CODE, SKU);
-  await b.fill("#product-category_id", "00000000-0000-4000-8000-000000000001");
+  await b.fill("#product-category_id", ghost.id);
+  check("category picker offers the category", (await b.eval("document.querySelector('#product-category_id').value")) === ghost.id);
+  await api("DELETE", `/categories/${ghost.id}`);
   await submitDialog();
   check("unknown category shown on the field", await waitDialog("Category not found"));
   check("nothing stored for unknown category", !(await api("GET", "/products")).body.data.some((p) => p.product_code === CODE));
