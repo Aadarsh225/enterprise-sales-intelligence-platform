@@ -1,4 +1,4 @@
-import type { Customer, OrderStatus } from "@/lib/api/types";
+import type { Customer, OrderPaymentStatus, OrderStatus, PaymentMethod, PaymentStatus } from "@/lib/api/types";
 
 const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "2-digit", year: "numeric" });
@@ -38,5 +38,41 @@ export const ORDER_STATUS_STYLES: Record<OrderStatus, string> = {
   PROCESSING: "bg-blue-100 text-blue-700",
   SHIPPED: "bg-cyan-100 text-cyan-700",
   DELIVERED: "bg-green-100 text-green-700",
+  CANCELLED: "bg-slate-200 text-slate-600",
+};
+
+export const ORDER_PAYMENT_STATUS_LABELS: Record<OrderPaymentStatus, string> = {
+  UNPAID: "Unpaid",
+  PARTIALLY_PAID: "Partially paid",
+  PAID: "Paid",
+};
+
+export const ORDER_PAYMENT_STATUS_STYLES: Record<OrderPaymentStatus, string> = {
+  UNPAID: "bg-red-100 text-red-700",
+  PARTIALLY_PAID: "bg-amber-100 text-amber-700",
+  PAID: "bg-green-100 text-green-700",
+};
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  CASH: "Cash",
+  CARD: "Card",
+  BANK_TRANSFER: "Bank transfer",
+  ONLINE: "Online",
+  OTHER: "Other",
+};
+
+export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
+  PENDING: "Pending",
+  COMPLETED: "Completed",
+  FAILED: "Failed",
+  REFUNDED: "Refunded",
+  CANCELLED: "Cancelled",
+};
+
+export const PAYMENT_STATUS_STYLES: Record<PaymentStatus, string> = {
+  PENDING: "bg-amber-100 text-amber-700",
+  COMPLETED: "bg-green-100 text-green-700",
+  FAILED: "bg-red-100 text-red-700",
+  REFUNDED: "bg-purple-100 text-purple-700",
   CANCELLED: "bg-slate-200 text-slate-600",
 };

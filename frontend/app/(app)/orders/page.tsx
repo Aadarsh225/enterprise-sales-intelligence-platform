@@ -249,7 +249,13 @@ function Orders() {
         />
       )}
       {viewId && dialog.kind === "none" && (
-        <OrderDetails id={viewId} customers={customers.data ?? []} products={products.data ?? []} onClose={closeView} />
+        <OrderDetails
+          id={viewId}
+          customers={customers.data ?? []}
+          products={products.data ?? []}
+          onClose={closeView}
+          onPaymentsChanged={orders.reload}
+        />
       )}
     </div>
   );

@@ -3,11 +3,20 @@
 import { useCallback } from "react";
 
 import DetailList from "@/components/ui/DetailList";
+import OrderPayments from "@/components/payments/OrderPayments";
 import Modal from "@/components/ui/Modal";
 import { ErrorState, LoadingState } from "@/components/ui/States";
 import { ordersApi } from "@/lib/api/orders";
 import type { Customer, Product, UUID } from "@/lib/api/types";
-import { customerName, formatCurrency, formatDate, ORDER_STATUS_LABELS, ORDER_STATUS_STYLES } from "@/lib/format";
+import {
+  customerName,
+  formatCurrency,
+  formatDate,
+  ORDER_PAYMENT_STATUS_LABELS,
+  ORDER_PAYMENT_STATUS_STYLES,
+  ORDER_STATUS_LABELS,
+  ORDER_STATUS_STYLES,
+} from "@/lib/format";
 import { useApiData } from "@/lib/hooks/useApiData";
 
 interface OrderDetailsProps {
@@ -15,10 +24,12 @@ interface OrderDetailsProps {
   customers: Customer[];
   products: Product[];
   onClose: () => void;
+  /** Called after a payment is recorded or changed, so lists can refresh. */
+  onPaymentsChanged?: () => void;
 }
 
 /** Loads the latest order from GET /orders/{id}; totals are the server's. */
-export default function OrderDetails({ id, customers, products, onClose }: OrderDetailsProps) {
+export default function OrderDetails({ id, customers, products, onClose, onPaymentsChanged }: OrderDetailsProps) {
   const loader = useCallback((signal: AbortSignal) => ordersApi.get(id, signal), [id]);
   const { data: order, error, loading, reload } = useApiData(loader);
   const customer = order ? customers.find((c) => c.id === order.customer_id) : undefined;
@@ -45,6 +56,27 @@ export default function OrderDetails({ id, customers, products, onClose }: Order
               { label: "Order date", value: formatDate(order.order_date) },
               { label: "Customer", value: customer ? `${customerName(customer)} (${customer.customer_code})` : "Unknown customer" },
               { label: "Total", value: <span className="font-semibold">{formatCurrency(order.total_amount)}</span> },
+              {
+                label: "Payment",
+                value: (
+                  <span
+                    className={`px-3 py-1 rounded-full text-xs font-medium ${ORDER_PAYMENT_STATUS_STYLES[order.payment_status]}`}
+                    data-testid="order-payment-status"
+                  >
+                    {ORDER_PAYMENT_STATUS_LABELS[order.payment_status]}
+                  </span>
+                ),
+              },
+              { label: "Amount paid", value: <span data-testid="order-amount-paid">{formatCurrency(order.amount_paid)}</span> },
+              { label: "Pending payments", value: <span data-testid="order-amount-pending">{formatCurrency(order.amount_pending)}</span> },
+              {
+                label: "Balance due",
+                value: (
+                  <span className="font-semibold" data-testid="order-balance-due">
+                    {formatCurrency(order.balance_due)}
+                  </span>
+                ),
+              },
               { label: "Shipping address", value: <span className="whitespace-pre-line">{order.shipping_address}</span> },
               { label: "Billing address", value: <span className="whitespace-pre-line">{order.billing_address}</span> },
               { label: "Notes", value: order.notes },
@@ -84,6 +116,14 @@ export default function OrderDetails({ id, customers, products, onClose }: Order
               </tfoot>
             </table>
           </div>
+
+          <OrderPayments
+            order={order}
+            onChanged={() => {
+              reload();
+              onPaymentsChanged?.();
+            }}
+          />
         </div>
       ) : null}
     </Modal>
