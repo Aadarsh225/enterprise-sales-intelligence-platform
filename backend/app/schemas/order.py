@@ -12,6 +12,9 @@ class OrderCreate(BaseModel):
     shipping_address: str = Field(min_length=5)
     billing_address: str = Field(min_length=5)
     notes: str | None = None
+    # Added Day 16: the employee credited with the sale. Optional; on update,
+    # leaving it out keeps the current salesperson and null clears it.
+    salesperson_id: uuid.UUID | None = None
 
 
 class OrderResponse(BaseModel):

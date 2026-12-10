@@ -12,6 +12,7 @@ from app.core.security import parse_user_id
 from app.db.errors import is_foreign_key_violation, money_out, to_money
 from app.db.session import get_db
 from app.models.customers import Customer
+from app.models.organization import Employee
 from app.models.products import Product
 from app.models.sales import Order, OrderItem, order_number_seq
 from app.schemas.common import APIResponse
@@ -49,6 +50,8 @@ def serialize_order(order: Order) -> dict:
         "billing_address": order.billing_address,
         "notes": order.notes,
         "order_date": order.order_date.isoformat() if order.order_date else None,
+        # Added Day 16 (additive).
+        "salesperson_id": str(order.salesperson_id) if order.salesperson_id else None,
         # Payment summary (added Day 14); payments must be loaded.
         **{key: (value if key == "payment_status" else money_out(value)) for key, value in payment_summary(order).items()},
     }
@@ -72,6 +75,17 @@ def _validate_references(db: Session, data: OrderCreate) -> None:
     missing = sorted(str(product_id) for product_id in requested - found)
     if missing:
         raise HTTPException(status_code=404, detail=f"Product not found: {', '.join(missing)}")
+
+
+def _validate_salesperson(db: Session, salesperson_id: uuid.UUID | None, current: uuid.UUID | None = None) -> None:
+    """A newly assigned salesperson must exist and be active; keeping the current one is always allowed."""
+    if salesperson_id is None or salesperson_id == current:
+        return
+    employee = db.get(Employee, salesperson_id)
+    if employee is None:
+        raise HTTPException(status_code=404, detail="Salesperson not found")
+    if not employee.is_active:
+        raise HTTPException(status_code=422, detail="Salesperson is inactive")
 
 
 def _build_items(data: OrderCreate) -> tuple[list[OrderItem], Decimal]:
@@ -112,6 +126,7 @@ def create_order(
     db: Session = Depends(get_db),
 ):
     _validate_references(db, order)
+    _validate_salesperson(db, order.salesperson_id)
     items, total = _build_items(order)
 
     sequence_number = db.execute(order_number_seq.next_value()).scalar_one()
@@ -123,6 +138,7 @@ def create_order(
         shipping_address=order.shipping_address,
         billing_address=order.billing_address,
         notes=order.notes,
+        salesperson_id=order.salesperson_id,
         items=items,
         payments=[],
     )
@@ -195,6 +211,10 @@ def update_order(
 ):
     existing = _load(db, order_id)
     _validate_references(db, order)
+    # Older clients do not send salesperson_id: leaving it out keeps the current one.
+    salesperson_given = "salesperson_id" in order.model_fields_set
+    if salesperson_given:
+        _validate_salesperson(db, order.salesperson_id, existing.salesperson_id)
     items, total = _build_items(order)
     committed = committed_amount(existing)
     if total < committed:
@@ -210,6 +230,8 @@ def update_order(
     existing.shipping_address = order.shipping_address
     existing.billing_address = order.billing_address
     existing.notes = order.notes
+    if salesperson_given:
+        existing.salesperson_id = order.salesperson_id
     existing.items.clear()
     # Remove the old lines before inserting the new ones, in the same transaction.
     db.flush()
