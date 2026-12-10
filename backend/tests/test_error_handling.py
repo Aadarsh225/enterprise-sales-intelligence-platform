@@ -467,6 +467,13 @@ EXPECTED_OPERATIONS = PUBLIC_OPERATIONS | {("get", f"{API}/auth/me")} | {
         ("put", f"{API}/{resource}/{{{item}}}"),
         ("delete", f"{API}/{resource}/{{{item}}}"),
     )
+} | {
+    # Inventory (Day 15): stock levels, reorder levels and the movement ledger.
+    ("get", f"{API}/inventory"),
+    ("get", f"{API}/inventory/{{product_id}}"),
+    ("put", f"{API}/inventory/{{product_id}}/reorder-level"),
+    ("get", f"{API}/inventory/movements"),
+    ("post", f"{API}/inventory/movements"),
 }
 
 
