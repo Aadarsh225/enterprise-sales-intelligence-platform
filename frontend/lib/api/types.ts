@@ -131,6 +131,8 @@ export interface Order {
   /** total_amount minus amount_paid, never below zero. */
   balance_due: number;
   payment_status: OrderPaymentStatus;
+  /** Employee credited with the sale (added Day 16). */
+  salesperson_id: UUID | null;
 }
 
 export type OrderPaymentStatus = "UNPAID" | "PARTIALLY_PAID" | "PAID";
@@ -147,6 +149,8 @@ export interface OrderInput {
   shipping_address: string;
   billing_address: string;
   notes: string | null;
+  /** Omit to keep the current salesperson on update; null clears it. */
+  salesperson_id?: UUID | null;
 }
 
 export type PaymentMethod = "CASH" | "CARD" | "BANK_TRANSFER" | "ONLINE" | "OTHER";
@@ -220,4 +224,68 @@ export interface StockMovementInput {
 export interface StockMovementResult {
   movement: StockMovement;
   stock: StockLevel;
+}
+
+export interface Department {
+  id: UUID;
+  name: string;
+  description: string | null;
+  is_active: boolean;
+  employee_count: number;
+}
+
+export interface DepartmentInput {
+  name: string;
+  description: string | null;
+  is_active: boolean;
+}
+
+export interface Employee {
+  id: UUID;
+  employee_code: string;
+  department_id: UUID;
+  department_name: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  job_title: string | null;
+  /** ISO date, YYYY-MM-DD. */
+  hire_date: string;
+  is_active: boolean;
+}
+
+export interface EmployeeInput {
+  employee_code: string;
+  department_id: UUID;
+  first_name: string;
+  last_name: string;
+  email: string;
+  phone: string | null;
+  job_title: string | null;
+  hire_date: string;
+  is_active: boolean;
+}
+
+export interface SalesTarget {
+  id: UUID;
+  employee_id: UUID | null;
+  employee_name: string | null;
+  department_id: UUID | null;
+  department_name: string | null;
+  /** First day of the target month, YYYY-MM-DD. */
+  target_period: string;
+  target_amount: number;
+  /** Non-cancelled orders in the month credited to the owner. */
+  achieved_amount: number;
+  order_count: number;
+  progress_percent: number;
+}
+
+export interface SalesTargetInput {
+  employee_id: UUID | null;
+  department_id: UUID | null;
+  target_period: string;
+  target_amount: string;
 }
