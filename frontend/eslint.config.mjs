@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Generated build output anywhere in the tree (e.g. a stray nested .next).
+    "**/.next/**",
   ]),
 ]);
 
