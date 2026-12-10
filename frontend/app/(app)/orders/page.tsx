@@ -97,6 +97,8 @@ function Orders() {
     close();
     toast.success(`Order ${created.order_number} created. Total ${formatCurrency(created.total_amount)}.`);
     orders.reload();
+    // Orders take and return stock.
+    products.reload();
   };
 
   const update = (id: string) => async (input: OrderInput) => {
@@ -104,6 +106,8 @@ function Orders() {
     close();
     toast.success(`Order ${updated.order_number} updated. Total ${formatCurrency(updated.total_amount)}.`);
     orders.reload();
+    // Orders take and return stock.
+    products.reload();
   };
 
   const remove = async (order: Order) => {
@@ -114,6 +118,8 @@ function Orders() {
       close();
       toast.success(`Order ${order.order_number} deleted.`);
       orders.reload();
+      // Orders take and return stock.
+      products.reload();
     } catch (error) {
       setDeleteError(error instanceof ApiError ? error.message : "The order could not be deleted.");
     } finally {

@@ -244,7 +244,7 @@ export default function OrderForm({ order, customers, products, onSubmit, onClos
                       <option value="">Select a product...</option>
                       {selectableProducts(item.product_id).map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.name} ({p.product_code}) – {formatCurrency(p.unit_price)}
+                          {p.name} ({p.product_code}) – {formatCurrency(p.unit_price)} · {p.quantity_on_hand} in stock
                         </option>
                       ))}
                     </select>
