@@ -13,7 +13,15 @@ import { useApiData } from "@/lib/hooks/useApiData";
 const mono = (value: string | null) => (value ? <span className="font-mono text-xs">{value}</span> : null);
 
 /** Loads the latest record from GET /products/{id}. */
-export default function ProductDetails({ id, onClose }: { id: UUID; onClose: () => void }) {
+interface ProductDetailsProps {
+  id: UUID;
+  /** Names for the product's category and supplier ids, from the catalogue lists. */
+  categoryName: Map<UUID, string>;
+  supplierName: Map<UUID, string>;
+  onClose: () => void;
+}
+
+export default function ProductDetails({ id, categoryName, supplierName, onClose }: ProductDetailsProps) {
   const loader = useCallback((signal: AbortSignal) => productsApi.get(id, signal), [id]);
   const { data: product, error, loading, reload } = useApiData(loader);
 
@@ -34,8 +42,8 @@ export default function ProductDetails({ id, onClose }: { id: UUID; onClose: () 
             { label: "Cost price", value: formatCurrency(product.cost_price) },
             { label: "Quantity on hand", value: formatNumber(product.quantity_on_hand) },
             { label: "Description", value: product.description },
-            { label: "Category ID", value: mono(product.category_id) },
-            { label: "Supplier ID", value: mono(product.supplier_id) },
+            { label: "Category", value: product.category_id ? (categoryName.get(product.category_id) ?? mono(product.category_id)) : null },
+            { label: "Supplier", value: product.supplier_id ? (supplierName.get(product.supplier_id) ?? mono(product.supplier_id)) : null },
             { label: "Product ID", value: mono(product.id) },
           ]}
         />

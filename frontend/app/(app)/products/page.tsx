@@ -13,7 +13,9 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/form";
 import { ApiError } from "@/lib/api/client";
+import { categoriesApi } from "@/lib/api/categories";
 import { productsApi } from "@/lib/api/products";
+import { suppliersApi } from "@/lib/api/suppliers";
 import type { Product, ProductInput } from "@/lib/api/types";
 import { formatCurrency, formatNumber } from "@/lib/format";
 import { useApiData } from "@/lib/hooks/useApiData";
@@ -30,6 +32,10 @@ function Products() {
   const toast = useToast();
   const { can } = useAuth();
   const products = useApiData(productsApi.list);
+  const categories = useApiData(categoriesApi.list);
+  const suppliers = useApiData(suppliersApi.list);
+  const categoryName = useMemo(() => new Map((categories.data ?? []).map((c) => [c.id, c.name])), [categories.data]);
+  const supplierName = useMemo(() => new Map((suppliers.data ?? []).map((s) => [s.id, s.name])), [suppliers.data]);
   const [search, setSearch] = useState("");
   const [dialog, setDialog] = useState<Dialog>({ kind: "none" });
   const { pending: deleting, acquire: acquireDelete, release: releaseDelete } = useSubmitLock();
@@ -39,10 +45,31 @@ function Products() {
   const visible = useMemo(
     () =>
       (products.data ?? []).filter(
-        (p) => !term || [p.product_code, p.name, p.sku, p.description].filter(Boolean).join(" ").toLowerCase().includes(term),
+        (p) =>
+          !term ||
+          [p.product_code, p.name, p.sku, p.description, p.category_id ? categoryName.get(p.category_id) : null]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase()
+            .includes(term),
       ),
-    [products.data, term],
+    [products.data, categoryName, term],
   );
+  const reloadAll = () => {
+    products.reload();
+    categories.reload();
+    suppliers.reload();
+  };
+
+  // The form's category and supplier pickers need both lists.
+  const openForm = (next: Dialog) => {
+    if (!categories.data || !suppliers.data) {
+      toast.error(categories.error || suppliers.error ? "Categories or suppliers could not be loaded. Refresh and try again." : "Still loading categories and suppliers...");
+      return;
+    }
+    setDialog(next);
+  };
+
   const close = () => {
     setDialog({ kind: "none" });
     setDeleteError(null);
@@ -85,11 +112,11 @@ function Products() {
         search={search}
         onSearch={setSearch}
         searchLabel="Search products"
-        onRefresh={products.reload}
-        refreshing={products.loading}
+        onRefresh={reloadAll}
+        refreshing={products.loading || categories.loading || suppliers.loading}
         actions={
           can("product:create") ? (
-            <Button onClick={() => setDialog({ kind: "create" })}>
+            <Button onClick={() => openForm({ kind: "create" })}>
               <Plus size={16} />
               New product
             </Button>
@@ -119,6 +146,7 @@ function Products() {
                   <th className="px-6 py-4">Code</th>
                   <th className="px-6 py-4">Name</th>
                   <th className="px-6 py-4">SKU</th>
+                  <th className="px-6 py-4">Category</th>
                   <th className="px-6 py-4 text-right">Unit price</th>
                   <th className="px-6 py-4 text-right">Cost</th>
                   <th className="px-6 py-4 text-right">Stock</th>
@@ -132,6 +160,9 @@ function Products() {
                     <td className="px-6 py-4 text-sm font-semibold text-slate-800">{product.product_code}</td>
                     <td className="px-6 py-4 text-sm text-slate-700">{product.name}</td>
                     <td className="px-6 py-4 text-sm text-slate-600">{product.sku ?? "—"}</td>
+                    <td className="px-6 py-4 text-sm text-slate-600">
+                      {product.category_id ? (categoryName.get(product.category_id) ?? (categories.data ? "Unknown" : "...")) : "—"}
+                    </td>
                     <td className="px-6 py-4 text-sm text-slate-800 text-right">{formatCurrency(product.unit_price)}</td>
                     <td className="px-6 py-4 text-sm text-slate-600 text-right">{formatCurrency(product.cost_price)}</td>
                     <td className="px-6 py-4 text-sm text-slate-800 text-right">{formatNumber(product.quantity_on_hand)}</td>
@@ -155,7 +186,7 @@ function Products() {
                         </button>
                         {can("product:update") && (
                           <button
-                            onClick={() => setDialog({ kind: "edit", product })}
+                            onClick={() => openForm({ kind: "edit", product })}
                             aria-label={`Edit ${product.product_code}`}
                             className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-blue-600"
                           >
@@ -181,9 +212,21 @@ function Products() {
         )}
       </div>
 
-      {dialog.kind === "create" && <ProductForm onSubmit={create} onClose={close} />}
-      {dialog.kind === "edit" && <ProductForm product={dialog.product} onSubmit={update(dialog.product.id)} onClose={close} />}
-      {dialog.kind === "view" && <ProductDetails id={dialog.product.id} onClose={close} />}
+      {dialog.kind === "create" && categories.data && suppliers.data && (
+        <ProductForm categories={categories.data} suppliers={suppliers.data} onSubmit={create} onClose={close} />
+      )}
+      {dialog.kind === "edit" && categories.data && suppliers.data && (
+        <ProductForm
+          product={dialog.product}
+          categories={categories.data}
+          suppliers={suppliers.data}
+          onSubmit={update(dialog.product.id)}
+          onClose={close}
+        />
+      )}
+      {dialog.kind === "view" && (
+        <ProductDetails id={dialog.product.id} categoryName={categoryName} supplierName={supplierName} onClose={close} />
+      )}
       {dialog.kind === "delete" && (
         <ConfirmDialog
           title="Delete product"

@@ -7,7 +7,7 @@ import Modal from "@/components/ui/Modal";
 import { Button, Field, FormError, inputClass, MONEY_PATTERN, optional, UUID_PATTERN } from "@/components/ui/form";
 import { ApiError } from "@/lib/api/client";
 import { useSubmitLock } from "@/lib/hooks/useSubmitLock";
-import type { Product, ProductInput } from "@/lib/api/types";
+import type { Category, Product, ProductInput, Supplier } from "@/lib/api/types";
 
 const MAX_INT = 2_147_483_647;
 
@@ -61,8 +61,8 @@ function validate(v: Values): Errors {
   if (!name) errors.name = "Name is required.";
   else if (name.length < 2 || name.length > 200) errors.name = "Use 2 to 200 characters.";
   if (v.sku.trim().length > 100) errors.sku = "At most 100 characters.";
-  if (v.category_id.trim() && !UUID_PATTERN.test(v.category_id.trim())) errors.category_id = "Enter a valid category ID (UUID).";
-  if (v.supplier_id.trim() && !UUID_PATTERN.test(v.supplier_id.trim())) errors.supplier_id = "Enter a valid supplier ID (UUID).";
+  if (v.category_id.trim() && !UUID_PATTERN.test(v.category_id.trim())) errors.category_id = "Select a category from the list.";
+  if (v.supplier_id.trim() && !UUID_PATTERN.test(v.supplier_id.trim())) errors.supplier_id = "Select a supplier from the list.";
   errors.unit_price = validateMoney(v.unit_price, "Unit price");
   errors.cost_price = validateMoney(v.cost_price, "Cost price");
   const qty = v.quantity_on_hand.trim();
@@ -98,11 +98,14 @@ function fieldForServerError(error: ApiError): keyof Values | null {
 
 interface ProductFormProps {
   product?: Product;
+  /** Choices for the category and supplier pickers, loaded from the API. */
+  categories: Category[];
+  suppliers: Supplier[];
   onSubmit: (input: ProductInput) => Promise<void>;
   onClose: () => void;
 }
 
-export default function ProductForm({ product, onSubmit, onClose }: ProductFormProps) {
+export default function ProductForm({ product, categories, suppliers, onSubmit, onClose }: ProductFormProps) {
   const [values, setValues] = useState<Values>(() => initialValues(product));
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -194,21 +197,30 @@ export default function ProductForm({ product, onSubmit, onClose }: ProductFormP
               Active (available for sale)
             </label>
           </div>
-          <Field
-            id="product-category_id"
-            label="Category ID"
-            error={errors.category_id}
-            hint="Optional. Category management is not available yet; enter an existing category UUID."
-          >
-            <input {...text("category_id", { placeholder: "UUID" })} />
+          <Field id="product-category_id" label="Category" error={errors.category_id} hint="Optional">
+            <select {...text("category_id")}>
+              <option value="">No category</option>
+              {categories
+                .filter((c) => c.is_active || c.id === product?.category_id)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                    {c.is_active ? "" : " (inactive)"}
+                  </option>
+                ))}
+            </select>
           </Field>
-          <Field
-            id="product-supplier_id"
-            label="Supplier ID"
-            error={errors.supplier_id}
-            hint="Optional. Supplier management is not available yet; enter an existing supplier UUID."
-          >
-            <input {...text("supplier_id", { placeholder: "UUID" })} />
+          <Field id="product-supplier_id" label="Supplier" error={errors.supplier_id} hint="Optional">
+            <select {...text("supplier_id")}>
+              <option value="">No supplier</option>
+              {suppliers
+                .filter((s) => s.is_active || s.id === product?.supplier_id)
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.supplier_code}){s.is_active ? "" : " (inactive)"}
+                  </option>
+                ))}
+            </select>
           </Field>
         </div>
 
