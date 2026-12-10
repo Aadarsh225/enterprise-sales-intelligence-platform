@@ -62,6 +62,45 @@ export interface ProductInput {
   is_active: boolean;
 }
 
+export interface Category {
+  id: UUID;
+  name: string;
+  description: string | null;
+  is_active: boolean;
+  /** Number of products assigned to this category. */
+  product_count: number;
+}
+
+export interface CategoryInput {
+  name: string;
+  description: string | null;
+  is_active: boolean;
+}
+
+export interface Supplier {
+  id: UUID;
+  supplier_code: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
+  city: string | null;
+  country: string | null;
+  is_active: boolean;
+  /** Number of products assigned to this supplier. */
+  product_count: number;
+}
+
+export interface SupplierInput {
+  supplier_code: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
+  city: string | null;
+  country: string | null;
+  is_active: boolean;
+}
 export type OrderStatus = "PENDING" | "CONFIRMED" | "PROCESSING" | "SHIPPED" | "DELIVERED" | "CANCELLED";
 
 export interface OrderItem {
