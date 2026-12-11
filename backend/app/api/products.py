@@ -1,11 +1,12 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from app.api.listing import PageParams, list_or_page, matches, page_params, search_query
 from app.core.permissions import require_role
 from app.core.security import parse_user_id
 from app.db.errors import commit_or_409, is_foreign_key_violation, money_out
@@ -116,19 +117,32 @@ def create_product(
 
 @router.get("", response_model=APIResponse)
 def get_products(
+    search: str | None = Depends(search_query),
+    category_id: uuid.UUID | None = Query(default=None),
+    supplier_id: uuid.UUID | None = Query(default=None),
+    is_active: bool | None = Query(default=None),
+    page: PageParams = Depends(page_params),
     current_user: dict = Depends(
         require_role("ADMIN", "MANAGER", "SALES", "ANALYST")
     ),
     db: Session = Depends(get_db),
 ):
-    products = db.scalars(
+    statement = (
         select(Product)
         .options(selectinload(Product.inventory))
         .order_by(Product.created_at, Product.product_code)
     )
+    if search is not None:
+        statement = statement.where(matches(search, (Product.product_code, Product.name, Product.sku)))
+    if category_id is not None:
+        statement = statement.where(Product.category_id == category_id)
+    if supplier_id is not None:
+        statement = statement.where(Product.supplier_id == supplier_id)
+    if is_active is not None:
+        statement = statement.where(Product.is_active.is_(is_active))
     return APIResponse(
         message="Products retrieved successfully",
-        data=[serialize_product(p) for p in products],
+        data=list_or_page(db, statement, page, serialize_product),
     )
 
 

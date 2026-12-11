@@ -1,11 +1,13 @@
 
 import uuid
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.listing import PageParams, list_or_page, matches, page_params, search_query
 from app.core.permissions import require_role
 from app.db.errors import commit_or_409, is_foreign_key_violation
 from app.db.session import get_db
@@ -74,15 +76,30 @@ def create_customer(
 
 @router.get("", response_model=APIResponse)
 def get_customers(
+    search: str | None = Depends(search_query),
+    customer_type: Literal["INDIVIDUAL", "BUSINESS"] | None = Query(default=None),
+    is_active: bool | None = Query(default=None),
+    page: PageParams = Depends(page_params),
     current_user: dict = Depends(
         require_role("ADMIN", "MANAGER", "SALES", "ANALYST")
     ),
     db: Session = Depends(get_db),
 ):
-    customers = db.scalars(select(Customer).order_by(Customer.created_at, Customer.customer_code))
+    statement = select(Customer).order_by(Customer.created_at, Customer.customer_code)
+    if search is not None:
+        statement = statement.where(
+            matches(
+                search,
+                (Customer.customer_code, Customer.company_name, Customer.first_name, Customer.last_name, Customer.email),
+            )
+        )
+    if customer_type is not None:
+        statement = statement.where(Customer.customer_type == customer_type)
+    if is_active is not None:
+        statement = statement.where(Customer.is_active.is_(is_active))
     return APIResponse(
         message="Customers retrieved successfully",
-        data=[serialize_customer(c) for c in customers],
+        data=list_or_page(db, statement, page, serialize_customer),
     )
 
 
