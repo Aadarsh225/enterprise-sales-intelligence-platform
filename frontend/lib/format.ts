@@ -1,4 +1,4 @@
-import type { Customer, OrderPaymentStatus, OrderStatus, PaymentMethod, PaymentStatus, StockMovementType } from "@/lib/api/types";
+import type { AddressType, Customer, CustomerAddress, OrderPaymentStatus, OrderStatus, PaymentMethod, PaymentStatus, StockMovementType } from "@/lib/api/types";
 
 const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "2-digit", year: "numeric" });
@@ -103,4 +103,17 @@ export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return "—";
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? "—" : dateTimeFormat.format(date);
+}
+export const ADDRESS_TYPE_LABELS: Record<AddressType, string> = {
+  HOME: "Home",
+  OFFICE: "Office",
+  BILLING: "Billing",
+  SHIPPING: "Shipping",
+  OTHER: "Other",
+};
+
+/** A customer address on one line, e.g. for an order's shipping address. */
+export function formatAddress(address: Pick<CustomerAddress, "address_line_1" | "address_line_2" | "city" | "state_province" | "postal_code" | "country">): string {
+  const region = [address.state_province, address.postal_code].filter(Boolean).join(" ");
+  return [address.address_line_1, address.address_line_2, address.city, region, address.country].filter(Boolean).join(", ");
 }
