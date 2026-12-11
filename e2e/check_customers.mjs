@@ -73,13 +73,13 @@ try {
   check("update persisted in backend", (await api("GET", `/customers/${created.id}`)).body.data.company_name === "E2E Customer Renamed");
 
   console.log("== Search ==");
+  // Search runs on the server after a short pause in typing.
   await b.fill("input[aria-label='Search customers']", "renamed");
-  await sleep(200);
-  check("search finds the customer", await rowExists(CODE));
+  check("search finds the customer", await b.waitFor(`[...document.querySelectorAll('tbody tr')].length > 0 && [...document.querySelectorAll('tbody tr')].every(r => r.innerText.toLowerCase().includes('renamed')) && [...document.querySelectorAll('tbody tr')].some(r => r.innerText.includes(${JSON.stringify(CODE)}))`, 10000));
   await b.fill("input[aria-label='Search customers']", "zzz-no-match");
-  await sleep(200);
-  check("search empty state", (await b.text()).includes("No matching customers"));
-  await b.fill("input[aria-label='Search customers']", "");
+  check("search empty state", await b.waitFor("document.body.innerText.includes('No matching customers')", 10000));
+  await b.fill("input[aria-label='Search customers']", CODE);
+  await b.waitFor(`Boolean(document.querySelector("button[aria-label='Delete ${CODE}']"))`, 10000);
 
   console.log("== Delete blocked by an order ==");
   const product = (await api("POST", "/products", { product_code: `E2E-CP-${T}`, name: "Customer Test Product", unit_price: "5.00", cost_price: "2.00", quantity_on_hand: 5, is_active: true })).body.data;

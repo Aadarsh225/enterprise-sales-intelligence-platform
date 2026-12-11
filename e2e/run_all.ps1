@@ -8,6 +8,7 @@ $suites = @(
     @{ Name = "auth"; Command = { & $python (Join-Path $here "check_auth.py") } },
     @{ Name = "dashboard"; Command = { node (Join-Path $here "check_dashboard.mjs") } },
     @{ Name = "customers"; Command = { node (Join-Path $here "check_customers.mjs") } },
+    @{ Name = "customer-records"; Command = { node (Join-Path $here "check_customer_records.mjs") } },
     @{ Name = "products"; Command = { node (Join-Path $here "check_products.mjs") } },
     @{ Name = "catalog"; Command = { node (Join-Path $here "check_catalog.mjs") } },
     @{ Name = "orders"; Command = { node (Join-Path $here "check_orders.mjs") } },
