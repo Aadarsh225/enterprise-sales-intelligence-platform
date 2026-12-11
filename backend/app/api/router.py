@@ -13,6 +13,7 @@ from app.api.inventory import router as inventory_router
 from app.api.departments import router as departments_router
 from app.api.employees import router as employees_router
 from app.api.sales_targets import router as sales_targets_router
+from app.api.audit_logs import router as audit_logs_router
 
 api_router = APIRouter()
 
@@ -27,4 +28,5 @@ api_router.include_router(inventory_router)
 api_router.include_router(departments_router)
 api_router.include_router(employees_router)
 api_router.include_router(sales_targets_router)
+api_router.include_router(audit_logs_router)
 api_router.include_router(auth_router)

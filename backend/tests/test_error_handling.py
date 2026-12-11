@@ -477,6 +477,8 @@ EXPECTED_OPERATIONS = PUBLIC_OPERATIONS | {("get", f"{API}/auth/me")} | {
     ("put", f"{API}/inventory/{{product_id}}/reorder-level"),
     ("get", f"{API}/inventory/movements"),
     ("post", f"{API}/inventory/movements"),
+    # Audit log (Day 17): read-only, administrators only.
+    ("get", f"{API}/audit-logs"),
 }
 
 
