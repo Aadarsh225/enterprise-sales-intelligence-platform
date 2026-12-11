@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { LogOut, Menu, X } from "lucide-react";
 
 import { useAuth } from "@/components/auth/AuthProvider";
-import { currentNavItem, isActive, preferenceNavigation, workspaceNavigation } from "./navigation";
+import { currentNavItem, isActive, preferenceNavigation, visibleTo, workspaceNavigation } from "./navigation";
 
 function displayName(user: { first_name?: string; last_name?: string; email: string }): string {
   const name = [user.first_name, user.last_name].filter(Boolean).join(" ");
@@ -112,7 +112,7 @@ export default function Header() {
             })}
 
             <div className="border-t border-slate-800 pt-3">
-              {preferenceNavigation.map((item) => {
+              {visibleTo(preferenceNavigation, user?.roles).map((item) => {
                 const Icon = item.icon;
                 return (
                   <Link

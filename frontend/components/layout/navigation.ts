@@ -1,6 +1,7 @@
 import {
   Building2,
   Goal,
+  History,
   IdCard,
   ChartNoAxesCombined,
   CreditCard,
@@ -20,6 +21,8 @@ export interface NavItem {
   href: string;
   icon: LucideIcon;
   description: string;
+  /** Only shown to users holding this role (a UI hint; the API enforces access). */
+  role?: string;
 }
 
 export const workspaceNavigation: NavItem[] = [
@@ -39,7 +42,13 @@ export const workspaceNavigation: NavItem[] = [
 
 export const preferenceNavigation: NavItem[] = [
   { name: "Settings", href: "/settings", icon: Settings, description: "Account and access" },
+  { name: "Audit log", href: "/audit", icon: History, description: "Who changed what, and when", role: "ADMIN" },
 ];
+
+/** The items this user may see: role-restricted items are hidden from everyone else. */
+export function visibleTo(items: NavItem[], roles: readonly string[] | undefined): NavItem[] {
+  return items.filter((item) => !item.role || (roles ?? []).includes(item.role));
+}
 
 export function isActive(pathname: string, href: string): boolean {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);

@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { isActive, preferenceNavigation, workspaceNavigation, type NavItem } from "./navigation";
+import { useAuth } from "@/components/auth/AuthProvider";
+import { isActive, preferenceNavigation, visibleTo, workspaceNavigation, type NavItem } from "./navigation";
 
 function SidebarLink({ item, active }: { item: NavItem; active: boolean }) {
   const Icon = item.icon;
@@ -23,6 +24,7 @@ function SidebarLink({ item, active }: { item: NavItem; active: boolean }) {
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const { user } = useAuth();
 
   return (
     <aside className="hidden md:flex md:w-[276px] shrink-0 min-h-screen bg-slate-950 text-white flex-col">
@@ -45,7 +47,7 @@ export default function Sidebar() {
         <p className="text-xs font-semibold text-slate-500 mt-10 mb-4 px-3">PREFERENCES</p>
 
         <div className="space-y-2">
-          {preferenceNavigation.map((item) => (
+          {visibleTo(preferenceNavigation, user?.roles).map((item) => (
             <SidebarLink key={item.href} item={item} active={isActive(pathname, item.href)} />
           ))}
         </div>
