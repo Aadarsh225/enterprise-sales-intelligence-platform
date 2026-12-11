@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pwdlib import PasswordHash
 from sqlalchemy.orm import Session
@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.db.session import get_db
 from app.models.identity import User
+from app.services.audit import set_audit_context
 
 
 # Initialize Argon2 password hashing
@@ -90,6 +91,7 @@ def parse_user_id(subject) -> uuid.UUID:
 def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
     db: Session = Depends(get_db),
+    request: Request = None,
 ) -> dict:
     """Verify the JWT and confirm that it belongs to an existing, active user.
 
@@ -119,5 +121,9 @@ def get_current_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User account is inactive",
         )
+
+    # Changes made during this request are recorded in the audit log as
+    # this user's, with the caller's IP address and user agent.
+    set_audit_context(db, user_id, request)
 
     return payload
