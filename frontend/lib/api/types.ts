@@ -289,3 +289,37 @@ export interface SalesTargetInput {
   target_period: string;
   target_amount: string;
 }
+export type AuditAction = "CREATE" | "UPDATE" | "DELETE" | "LOGIN" | "LOGIN_FAILED";
+
+/** Column values recorded for a change; money is stored as a string. */
+export type AuditValues = Record<string, unknown>;
+
+export interface AuditLogEntry {
+  id: UUID;
+  created_at: string;
+  user_id: UUID | null;
+  user_email: string | null;
+  user_name: string | null;
+  action: AuditAction;
+  /** Table name, e.g. "orders". */
+  resource_type: string;
+  resource_id: UUID | null;
+  old_values: AuditValues | null;
+  new_values: AuditValues | null;
+  ip_address: string | null;
+  user_agent: string | null;
+}
+
+export interface AuditLogPage {
+  items: AuditLogEntry[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AuditLogQuery {
+  resource_type?: string;
+  action?: AuditAction;
+  limit?: number;
+  offset?: number;
+}
