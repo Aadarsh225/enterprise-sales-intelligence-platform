@@ -2133,7 +2133,7 @@ Let lists grow without loading everything, give customers real addresses, and sh
 
 ### Test Results
 
-- Backend pytest: all passing, including the new `tests/test_listing.py` and `tests/test_customer_records.py`.
+- Backend pytest: 922 passed, 1 skipped (a paging case that does not apply to payments). New: `tests/test_listing.py` and `tests/test_customer_records.py`.
 - TypeScript, ESLint and `next build`: clean.
 - End-to-end: 13 suites, all passing, including the new `check_customer_records.mjs` (35 checks).
 
