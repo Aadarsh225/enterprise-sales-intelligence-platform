@@ -5,16 +5,18 @@ role can read, ADMIN, MANAGER and SALES can record and update, and only ADMIN
 can delete. Business rules live in app/services/payments.py.
 """
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from app.api.listing import PageParams, list_or_page, page_params
 from app.core.permissions import require_role
 from app.db.errors import commit_or_409, is_foreign_key_violation, money_out
 from app.db.session import get_db
-from app.models.sales import Order, Payment
+from app.models.sales import PAYMENT_METHODS, PAYMENT_STATUSES, Order, Payment
 from app.schemas.common import APIResponse
 from app.schemas.payment import PaymentCreate, PaymentUpdate
 from app.services import payments as rules
@@ -95,14 +97,24 @@ def create_payment(
 @router.get("", response_model=APIResponse)
 def get_payments(
     order_id: uuid.UUID | None = Query(default=None, description="Only payments for this order"),
+    payment_status: Literal[PAYMENT_STATUSES] | None = Query(default=None),
+    payment_method: Literal[PAYMENT_METHODS] | None = Query(default=None),
+    page: PageParams = Depends(page_params),
     current_user: dict = Depends(require_role(*READ_ROLES)),
     db: Session = Depends(get_db),
 ):
     statement = select(Payment).options(selectinload(Payment.order))
     if order_id is not None:
         statement = statement.where(Payment.order_id == order_id)
-    payments = db.scalars(statement.order_by(Payment.transaction_date.desc(), Payment.payment_reference))
-    return APIResponse(message="Payments retrieved successfully", data=[serialize_payment(p) for p in payments])
+    if payment_status is not None:
+        statement = statement.where(Payment.payment_status == payment_status)
+    if payment_method is not None:
+        statement = statement.where(Payment.payment_method == payment_method)
+    statement = statement.order_by(Payment.transaction_date.desc(), Payment.payment_reference)
+    return APIResponse(
+        message="Payments retrieved successfully",
+        data=list_or_page(db, statement, page, serialize_payment),
+    )
 
 
 @router.get("/{payment_id}", response_model=APIResponse)

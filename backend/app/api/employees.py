@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from app.api.listing import PageParams, list_or_page, matches, page_params, search_query
 from app.core.permissions import require_role
 from app.db.errors import is_foreign_key_violation, is_unique_violation
 from app.db.session import get_db
@@ -110,17 +111,26 @@ def create_employee(
 def get_employees(
     department_id: uuid.UUID | None = Query(default=None),
     is_active: bool | None = Query(default=None),
+    search: str | None = Depends(search_query),
+    page: PageParams = Depends(page_params),
     current_user: dict = Depends(require_role(*READ_ROLES)),
     db: Session = Depends(get_db),
 ):
     statement = select(Employee).options(selectinload(Employee.department)).order_by(Employee.employee_code)
+    if search is not None:
+        statement = statement.where(
+            matches(
+                search,
+                (Employee.employee_code, Employee.first_name, Employee.last_name, Employee.email, Employee.job_title),
+            )
+        )
     if department_id is not None:
         statement = statement.where(Employee.department_id == department_id)
     if is_active is not None:
         statement = statement.where(Employee.is_active.is_(is_active))
     return APIResponse(
         message="Employees retrieved successfully",
-        data=[serialize_employee(e) for e in db.scalars(statement)],
+        data=list_or_page(db, statement, page, serialize_employee),
     )
 
 
