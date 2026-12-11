@@ -84,6 +84,7 @@ All identifiers are UUID strings.
 | `GET /sales-targets`, `GET /sales-targets/{id}` | all four roles | targets with `achieved_amount`, `order_count` and `progress_percent` computed from non-cancelled orders in the month (UTC) credited to the employee, or to the department's employees; `?period=`, `?employee_id=`, `?department_id=` filter |
 | `POST /sales-targets`, `PUT /sales-targets/{id}` | ADMIN, MANAGER | exactly one of `employee_id` or `department_id`, `target_period` (any day; stored as the month start), `target_amount` (> 0). One target per owner and month (409) |
 | `DELETE /sales-targets/{id}` | ADMIN | |
+| `GET /audit-logs` | ADMIN | the audit trail, newest first (added Day 17): `items` (`action` `CREATE`/`UPDATE`/`DELETE`/`LOGIN`/`LOGIN_FAILED`, `resource_type` table name, `resource_id`, `old_values`, `new_values`, `user_email`, `user_name`, `ip_address`, `user_agent`), `total`, `limit`, `offset`. Filters: `resource_type`, `resource_id`, `user_id`, `action`, `created_from`, `created_to`; `limit` 1–500 (default 100), `offset`. Read-only |
 
 Order responses also include `order_date` (ISO 8601 with time zone), added on
 Day 12 for the dashboard's recent-orders table and monthly chart. The field is
@@ -105,6 +106,17 @@ Since Day 16 orders accept an optional `salesperson_id` (an active employee;
 404 "Salesperson not found", 422 "Salesperson is inactive") and return it.
 On update, leaving the field out keeps the current salesperson and `null`
 clears it, so existing clients are unaffected.
+
+Since Day 17 every change made through the API is audited. Creating, updating
+or deleting users, customers, customer addresses, categories, suppliers,
+products, orders, payments, departments, employees and sales targets writes an
+`audit_logs` row in the same transaction, attributed to the signed-in user with
+the caller's IP address and user agent. Updates record only the changed fields.
+Registrations, sign-ins and failed sign-ins (with the reason) are recorded too.
+Password hashes and passwords are never stored. Stock changes are already
+recorded in the inventory ledger, so stock rows are not audited separately.
+The admin-only Audit log page (`/audit`) reads `GET /audit-logs`; its
+navigation link is hidden from other roles.
 
 The backend has no endpoints for revenue
 analytics or period-over-period metrics. The dashboard therefore shows:
