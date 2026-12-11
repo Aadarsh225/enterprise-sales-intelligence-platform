@@ -1,14 +1,15 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 
 import Modal from "@/components/ui/Modal";
 import { Button, Field, FormError, inputClass, MONEY_PATTERN, optional } from "@/components/ui/form";
 import { ApiError } from "@/lib/api/client";
+import { customersApi } from "@/lib/api/customers";
 import { useSubmitLock } from "@/lib/hooks/useSubmitLock";
-import type { Customer, Employee, Order, OrderInput, Product } from "@/lib/api/types";
-import { customerName, formatCurrency } from "@/lib/format";
+import type { AddressType, Customer, CustomerAddress, Employee, Order, OrderInput, Product } from "@/lib/api/types";
+import { customerName, formatAddress, formatCurrency } from "@/lib/format";
 
 const MAX_INT = 2_147_483_647;
 
@@ -50,6 +51,13 @@ interface OrderFormProps {
   onClose: () => void;
 }
 
+/** The customer's default address of a type, else their only address of that type. */
+function pickAddress(addresses: CustomerAddress[], type: AddressType): string | null {
+  const ofType = addresses.filter((a) => a.address_type === type);
+  const chosen = ofType.find((a) => a.is_default) ?? (ofType.length === 1 ? ofType[0] : undefined);
+  return chosen ? formatAddress(chosen) : null;
+}
+
 export default function OrderForm({ order, customers, products, employees, onSubmit, onClose }: OrderFormProps) {
   const editing = Boolean(order);
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
@@ -70,6 +78,38 @@ export default function OrderForm({ order, customers, products, employees, onSub
   const [shipping, setShipping] = useState(order?.shipping_address ?? "");
   const [billing, setBilling] = useState(order?.billing_address ?? "");
   const [sameAddress, setSameAddress] = useState(order ? order.shipping_address === order.billing_address : true);
+  // New orders: fill the addresses from the chosen customer's saved addresses,
+  // without overwriting anything the user has typed.
+  const filled = useRef({ shipping: "", billing: "" });
+  const latestCustomer = useRef("");
+  const [addressHint, setAddressHint] = useState<string | null>(null);
+
+  const fillAddresses = async (id: string) => {
+    latestCustomer.current = id;
+    setAddressHint(null);
+    if (editing || !id) return;
+    let addresses: CustomerAddress[];
+    try {
+      addresses = await customersApi.addresses(id);
+    } catch {
+      return; // Optional convenience: the user can still type the addresses.
+    }
+    if (latestCustomer.current !== id) return;
+    const ship = pickAddress(addresses, "SHIPPING");
+    const bill = pickAddress(addresses, "BILLING") ?? ship;
+    if (!ship && !bill) return;
+    const untouched = (value: string, previous: string) => !value.trim() || value === previous;
+    if (ship) {
+      setShipping((current) => (untouched(current, filled.current.shipping) ? ship : current));
+      filled.current.shipping = ship;
+    }
+    if (bill) {
+      setBilling((current) => (untouched(current, filled.current.billing) ? bill : current));
+      filled.current.billing = bill;
+      setSameAddress(bill === ship);
+    }
+    setAddressHint("Filled from the customer's saved addresses. You can change them for this order.");
+  };
   const [notes, setNotes] = useState(order?.notes ?? "");
   const [salespersonId, setSalespersonId] = useState(order?.salesperson_id ?? "");
   const [errors, setErrors] = useState<Errors>(noErrors);
@@ -208,6 +248,7 @@ export default function OrderForm({ order, customers, products, employees, onSub
             onChange={(e) => {
               setCustomerId(e.target.value);
               setErrors((x) => ({ ...x, customer_id: undefined }));
+              void fillAddresses(e.target.value);
             }}
             disabled={submitting}
             aria-invalid={Boolean(errors.customer_id)}
@@ -339,7 +380,12 @@ export default function OrderForm({ order, customers, products, employees, onSub
           <p className="text-right text-xs text-slate-400">The final total is calculated by the server.</p>
         </div>
 
-        <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+        {addressHint && (
+          <p className="mt-6 text-xs text-slate-500" data-testid="order-address-hint">
+            {addressHint}
+          </p>
+        )}
+        <div className={`${addressHint ? "mt-2" : "mt-6"} grid grid-cols-1 md:grid-cols-2 gap-4`}>
           <Field id="order-shipping" label="Shipping address" required error={errors.shipping_address}>
             <textarea
               id="order-shipping"
