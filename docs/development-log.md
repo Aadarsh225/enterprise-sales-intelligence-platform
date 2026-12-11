@@ -2109,3 +2109,38 @@ Record who changed which business record, when and from where, and give administ
 ### Status
 
 Day 17 completed.
+
+## Day 18 – Paging, Filters, Customer Addresses and Purchase History
+
+### Objective
+
+Let lists grow without loading everything, give customers real addresses, and show each customer's purchase history.
+
+### Work Completed
+
+1. **Paging and filters.**
+   - A shared helper (`app/api/listing.py`) adds opt-in paging. Without `limit` the lists are unchanged; with `limit` they return `{items, total, limit, offset}`.
+   - Customers: search, type, active, newest-first sort. Products: search, category, supplier, active. Orders: order-number search, status, customer, salesperson, UTC date range, newest-first sort. Payments: status and method. Employees: search.
+   - Search ignores case and treats `%` and `_` as plain characters.
+2. **Customer addresses.** `/customers/{id}/addresses` lists, adds, edits and removes addresses under the customer access rules. A customer has one default address per type; setting a new default clears the old one under a row lock, and each change is audited.
+3. **Purchase history.** `/customers/{id}/purchase-history` returns totals, average order value, payments, balance due, first and last order dates, top products and every order. Everything is computed from real orders; cancelled orders are listed but not totalled.
+4. **Frontend.**
+   - The Customers page searches and pages on the server (25 per page, newest first) with a reusable pager.
+   - Customer details show and manage addresses and show the purchase history with links to orders.
+   - New orders fill their shipping and billing addresses from the customer's defaults without overwriting typed text.
+   - The audit log's range now follows the loaded page.
+5. **End-to-end reliability.** The helpers retry a request once after a reset keep-alive connection, never wait forever when closing the browser, and the inventory suite retries opening the order form.
+
+### Test Results
+
+- Backend pytest: all passing, including the new `tests/test_listing.py` and `tests/test_customer_records.py`.
+- TypeScript, ESLint and `next build`: clean.
+- End-to-end: 13 suites, all passing, including the new `check_customer_records.mjs` (35 checks).
+
+### Database Notes
+
+- No migration was needed: the `customer_addresses` table already existed. No existing rows were changed or removed.
+
+### Status
+
+Day 18 completed.
