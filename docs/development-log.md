@@ -2075,3 +2075,37 @@ Model the sales organization: departments and employees, monthly sales targets, 
 ### Status
 
 Day 16 completed.
+
+## Day 17 – Audit Logging
+
+### Objective
+
+Record who changed which business record, when and from where, and give administrators a way to review it.
+
+### Work Completed
+
+1. **Audit service (`app/services/audit.py`).**
+   - A SQLAlchemy `after_flush` hook writes one `audit_logs` row per created, updated or deleted record, in the same transaction as the change. A rolled-back request leaves no trace; a committed change always has one.
+   - Audited: users, customers, customer addresses, categories, suppliers, products, orders, payments, departments, employees and sales targets. Stock rows, the stock ledger, order lines and role assignments are not audited row by row; the inventory ledger already records stock changes.
+   - Updates store only the changed fields, before and after. `password_hash`, `created_at` and `updated_at` are never recorded. Money and dates are stored as strings.
+   - Only sessions with an audit context are audited, so seed scripts and test fixtures are not.
+2. **Actor context.** `get_current_user` stores the user id, IP address and user agent on the request's database session.
+3. **Sign-ins.** Registration is recorded as a user CREATE. Logins are recorded as `LOGIN`; rejected logins as `LOGIN_FAILED` with the reason (unknown email, wrong password, inactive account). Passwords are never stored.
+4. **API.** `GET /audit-logs`, ADMIN only and read-only, newest first. It filters by resource, record, user, action and date range, and pages with `limit` and `offset`.
+5. **Frontend.**
+   - New admin-only Audit log page (`/audit`) with resource and action filters, paging and per-entry before/after details.
+   - Navigation items can now require a role; the Audit log link is hidden from other roles. The backend still enforces access.
+
+### Test Results
+
+- Backend pytest: 861 passed, including the new `tests/test_audit.py` (26 tests).
+- TypeScript, ESLint and `next build`: clean.
+- End-to-end: 12 suites, all passing, including the new `check_audit.mjs` (28 checks).
+
+### Database Notes
+
+- No migration was needed: the `audit_logs` table already existed. No existing rows were changed or removed.
+
+### Status
+
+Day 17 completed.
