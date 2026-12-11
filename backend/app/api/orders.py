@@ -1,12 +1,15 @@
 
 import uuid
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from app.api.listing import PageParams, list_or_page, matches, page_params, search_query
 from app.core.permissions import require_role
 from app.core.security import parse_user_id
 from app.db.errors import is_foreign_key_violation, money_out, to_money
@@ -14,7 +17,7 @@ from app.db.session import get_db
 from app.models.customers import Customer
 from app.models.organization import Employee
 from app.models.products import Product
-from app.models.sales import Order, OrderItem, order_number_seq
+from app.models.sales import ORDER_STATUSES, Order, OrderItem, order_number_seq
 from app.schemas.common import APIResponse
 from app.schemas.order import OrderCreate
 from app.services.inventory import apply_order_change, quantities
@@ -170,19 +173,43 @@ def create_order(
 
 @router.get("", response_model=APIResponse)
 def get_orders(
+    search: str | None = Depends(search_query),
+    status: Literal[ORDER_STATUSES] | None = Query(default=None),
+    customer_id: uuid.UUID | None = Query(default=None),
+    salesperson_id: uuid.UUID | None = Query(default=None),
+    date_from: date | None = Query(default=None, description="Orders placed on or after this day (UTC)"),
+    date_to: date | None = Query(default=None, description="Orders placed on or before this day (UTC)"),
+    sort: Literal["oldest", "newest"] = Query(default="oldest"),
+    page: PageParams = Depends(page_params),
     current_user: dict = Depends(
         require_role("ADMIN", "MANAGER", "SALES", "ANALYST")
     ),
     db: Session = Depends(get_db),
 ):
-    orders = db.scalars(
-        select(Order)
-        .options(selectinload(Order.items), selectinload(Order.payments))
-        .order_by(Order.order_date, Order.order_number)
-    )
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(status_code=422, detail="date_from must not be after date_to")
+
+    statement = select(Order).options(selectinload(Order.items), selectinload(Order.payments))
+    if sort == "newest":
+        statement = statement.order_by(Order.order_date.desc(), Order.order_number.desc())
+    else:
+        statement = statement.order_by(Order.order_date, Order.order_number)
+    if search is not None:
+        statement = statement.where(matches(search, (Order.order_number,)))
+    if status is not None:
+        statement = statement.where(Order.order_status == status)
+    if customer_id is not None:
+        statement = statement.where(Order.customer_id == customer_id)
+    if salesperson_id is not None:
+        statement = statement.where(Order.salesperson_id == salesperson_id)
+    if date_from is not None:
+        statement = statement.where(Order.order_date >= datetime.combine(date_from, time.min, timezone.utc))
+    if date_to is not None:
+        end = datetime.combine(date_to + timedelta(days=1), time.min, timezone.utc)
+        statement = statement.where(Order.order_date < end)
     return APIResponse(
         message="Orders retrieved successfully",
-        data=[serialize_order(o) for o in orders],
+        data=list_or_page(db, statement, page, serialize_order),
     )
 
 
