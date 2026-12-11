@@ -112,8 +112,11 @@ function AuditLog() {
 
   const page = log.data;
   const total = page?.total ?? 0;
-  const first = total === 0 ? 0 : offset + 1;
-  const last = Math.min(offset + PAGE_SIZE, total);
+  // The range follows the loaded page, not the page being requested.
+  const shown = page?.offset ?? 0;
+  const first = total === 0 ? 0 : shown + 1;
+  const last = Math.min(shown + PAGE_SIZE, total);
+  const busy = log.loading || (page !== undefined && page.offset !== offset);
 
   return (
     <div className="space-y-6">
@@ -251,16 +254,16 @@ function AuditLog() {
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={offset === 0 || log.loading}
-              onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+              disabled={shown === 0 || busy}
+              onClick={() => setOffset(Math.max(0, shown - PAGE_SIZE))}
               className="rounded-lg border border-slate-200 bg-white px-3 py-2 font-medium disabled:opacity-50"
             >
               Previous
             </button>
             <button
               type="button"
-              disabled={last >= total || log.loading}
-              onClick={() => setOffset(offset + PAGE_SIZE)}
+              disabled={last >= total || busy}
+              onClick={() => setOffset(shown + PAGE_SIZE)}
               className="rounded-lg border border-slate-200 bg-white px-3 py-2 font-medium disabled:opacity-50"
             >
               Next
