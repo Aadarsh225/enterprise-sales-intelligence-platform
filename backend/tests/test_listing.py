@@ -59,6 +59,15 @@ def test_limit_returns_a_page_with_total(admin_headers, make_customer):
     assert beyond == {"items": [], "total": 5, "limit": 2, "offset": 10}
 
 
+def test_customers_newest_first(admin_headers, make_customer):
+    for code in ("C-001", "C-002", "C-003"):
+        make_customer(code)
+    page = get("/customers", admin_headers, sort="newest", limit=2)
+    assert [c["customer_code"] for c in page["items"]] == ["C-003", "C-002"]
+    response = client.get(f"{API}/customers", params={"sort": "sideways"}, headers=admin_headers)
+    assert response.status_code == 422
+
+
 @pytest.mark.parametrize("path", ["/customers", "/products", "/orders", "/payments", "/employees"])
 @pytest.mark.parametrize(
     "params",

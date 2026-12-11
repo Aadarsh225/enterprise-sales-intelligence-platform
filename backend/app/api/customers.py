@@ -79,13 +79,17 @@ def get_customers(
     search: str | None = Depends(search_query),
     customer_type: Literal["INDIVIDUAL", "BUSINESS"] | None = Query(default=None),
     is_active: bool | None = Query(default=None),
+    sort: Literal["oldest", "newest"] = Query(default="oldest"),
     page: PageParams = Depends(page_params),
     current_user: dict = Depends(
         require_role("ADMIN", "MANAGER", "SALES", "ANALYST")
     ),
     db: Session = Depends(get_db),
 ):
-    statement = select(Customer).order_by(Customer.created_at, Customer.customer_code)
+    if sort == "newest":
+        statement = select(Customer).order_by(Customer.created_at.desc(), Customer.customer_code.desc())
+    else:
+        statement = select(Customer).order_by(Customer.created_at, Customer.customer_code)
     if search is not None:
         statement = statement.where(
             matches(
