@@ -51,10 +51,13 @@ All identifiers are UUID strings.
 | `POST /auth/register` | public | `{first_name, last_name, email, password}` (grants no role) |
 | `GET /auth/me` | any authenticated user | token claims `sub`, `email`, `exp`, plus `first_name`, `last_name`, active `roles` and the `permissions` granted through them (profile fields added on Day 12, additively) |
 | `GET /health`, `GET /health/database` | public | service and database status |
-| `GET /customers`, `GET /customers/{id}` | all four roles | customer(s) |
+| `GET /customers`, `GET /customers/{id}` | all four roles | customer(s). Since Day 18: `?search=` (code, company, contact name, email), `?customer_type=`, `?is_active=`, `?sort=oldest\|newest`, and paging (see below) |
+| `GET /customers/{id}/addresses` | all four roles | the customer's addresses, grouped by type with the default first (added Day 18) |
+| `POST /customers/{id}/addresses`, `PUT /customers/{id}/addresses/{address_id}`, `DELETE /customers/{id}/addresses/{address_id}` | ADMIN, MANAGER, SALES | `address_type` (`HOME`/`OFFICE`/`BILLING`/`SHIPPING`/`OTHER`), `address_line_1`, optional `address_line_2`, `city`, optional `state_province`, `postal_code` (≤ 20), `country` (≥ 2), `is_default`. One default per type: marking a default clears the previous one. Removing an address is an edit of the customer |
+| `GET /customers/{id}/purchase-history` | all four roles | `summary` (`order_count`, `cancelled_count`, `total_spent`, `average_order_value`, `amount_paid`, `balance_due`, `first_order_date`, `last_order_date`), `top_products` (up to 5 by spend) and `orders` (newest first). Cancelled orders are listed but not totalled (added Day 18) |
 | `POST /customers`, `PUT /customers/{id}` | ADMIN, MANAGER, SALES | `customer_code` (3–30), `customer_type` (`INDIVIDUAL`/`BUSINESS`), optional `company_name`, `first_name`, `last_name`, `email`, `phone` |
 | `DELETE /customers/{id}` | ADMIN | 409 if the customer has orders |
-| `GET /products`, `GET /products/{id}` | all four roles | product(s) |
+| `GET /products`, `GET /products/{id}` | all four roles | product(s). Since Day 18: `?search=` (code, name, SKU), `?category_id=`, `?supplier_id=`, `?is_active=`, and paging |
 | `POST /products`, `PUT /products/{id}` | ADMIN, MANAGER | `product_code` (3–30), `name` (2–200), optional `description`, `sku`, `category_id`, `supplier_id`; `unit_price`, `cost_price` (> 0, two decimals), `quantity_on_hand` (≥ 0), `is_active` |
 | `DELETE /products/{id}` | ADMIN | 409 if the product is on an order |
 | `GET /categories`, `GET /categories/{id}` | all four roles | categories with `product_count` (added Day 13) |
@@ -63,10 +66,10 @@ All identifiers are UUID strings.
 | `GET /suppliers`, `GET /suppliers/{id}` | all four roles | suppliers with `product_count` (added Day 13) |
 | `POST /suppliers`, `PUT /suppliers/{id}` | ADMIN, MANAGER | `supplier_code` (3–30, unique), `name`, optional `email`, `phone`, `address`, `city`, `country`, `is_active` |
 | `DELETE /suppliers/{id}` | ADMIN | 409 if products use the supplier |
-| `GET /orders`, `GET /orders/{id}` | all four roles | order(s) with items and server-calculated totals |
+| `GET /orders`, `GET /orders/{id}` | all four roles | order(s) with items and server-calculated totals. Since Day 18: `?search=` (order number), `?status=`, `?customer_id=`, `?salesperson_id=`, `?date_from=`/`?date_to=` (UTC days, inclusive), `?sort=oldest\|newest`, and paging |
 | `POST /orders`, `PUT /orders/{id}` | ADMIN, MANAGER, SALES | `customer_id`, `items[{product_id, quantity, unit_price}]` (at least one), `shipping_address`, `billing_address` (≥ 5 chars), optional `notes` |
 | `DELETE /orders/{id}` | ADMIN | 409 if the order has payments |
-| `GET /payments`, `GET /payments/{id}` | all four roles | payment(s), newest first; `?order_id=<uuid>` filters by order (added Day 14) |
+| `GET /payments`, `GET /payments/{id}` | all four roles | payment(s), newest first; `?order_id=<uuid>` filters by order (added Day 14); since Day 18 also `?payment_status=`, `?payment_method=` and paging |
 | `POST /payments` | ADMIN, MANAGER, SALES | `order_id`, `payment_method` (`CASH`/`CARD`/`BANK_TRANSFER`/`ONLINE`/`OTHER`), `payment_status` (default `COMPLETED`), `amount` (> 0, two decimals), optional `payment_reference` (3–100, unique; generated when omitted) and `transaction_date` (not in the future). 409 for a cancelled order; 422 if completed plus pending payments would exceed the order total |
 | `PUT /payments/{id}` | ADMIN, MANAGER, SALES | same fields without `order_id`. Only pending payments can be edited; PENDING can become COMPLETED, FAILED or CANCELLED, COMPLETED can only become REFUNDED; other changes return 409 |
 | `DELETE /payments/{id}` | ADMIN | 409 for COMPLETED or REFUNDED payments, which are kept as financial records |
@@ -106,6 +109,16 @@ Since Day 16 orders accept an optional `salesperson_id` (an active employee;
 404 "Salesperson not found", 422 "Salesperson is inactive") and return it.
 On update, leaving the field out keeps the current salesperson and `null`
 clears it, so existing clients are unaffected.
+
+Since Day 18 the customer, product, order, payment and employee lists accept
+filters and opt-in paging. Without `limit` they return every match as a list,
+exactly as before. With `limit` (1–500) and optional `offset` they return
+`{items, total, limit, offset}`, where `total` counts every match. `offset`
+without `limit` is refused (422). Text search ignores case and treats `%` and
+`_` literally. The Customers page searches and pages on the server (25 per
+page, newest first); customer details show addresses and purchase history, and
+a new order fills its addresses from the customer's default shipping and
+billing addresses without overwriting typed text.
 
 Since Day 17 every change made through the API is audited. Creating, updating
 or deleting users, customers, customer addresses, categories, suppliers,
