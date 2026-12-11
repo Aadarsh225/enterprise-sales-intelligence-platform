@@ -323,3 +323,77 @@ export interface AuditLogQuery {
   limit?: number;
   offset?: number;
 }
+
+/** One page of a list endpoint called with `limit` (added Day 18). */
+export interface Page<T> {
+  items: T[];
+  /** Every match across all pages. */
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface CustomerQuery {
+  search?: string;
+  customer_type?: CustomerType;
+  is_active?: boolean;
+  sort?: "oldest" | "newest";
+  limit?: number;
+  offset?: number;
+}
+
+export type AddressType = "HOME" | "OFFICE" | "BILLING" | "SHIPPING" | "OTHER";
+
+export interface CustomerAddress {
+  id: UUID;
+  customer_id: UUID;
+  address_type: AddressType;
+  address_line_1: string;
+  address_line_2: string | null;
+  city: string;
+  state_province: string | null;
+  postal_code: string | null;
+  country: string;
+  /** The customer's default address of this type. */
+  is_default: boolean;
+}
+
+export interface CustomerAddressInput {
+  address_type: AddressType;
+  address_line_1: string;
+  address_line_2: string | null;
+  city: string;
+  state_province: string | null;
+  postal_code: string | null;
+  country: string;
+  is_default: boolean;
+}
+
+export interface PurchaseHistoryOrder {
+  id: UUID;
+  order_number: string;
+  order_date: string | null;
+  status: OrderStatus;
+  item_count: number;
+  total_amount: number;
+  amount_paid: number;
+  balance_due: number;
+  payment_status: OrderPaymentStatus;
+}
+
+/** Computed from the customer's real orders; cancelled orders are listed but not totalled. */
+export interface PurchaseHistory {
+  customer_id: UUID;
+  summary: {
+    order_count: number;
+    cancelled_count: number;
+    total_spent: number;
+    average_order_value: number;
+    amount_paid: number;
+    balance_due: number;
+    first_order_date: string | null;
+    last_order_date: string | null;
+  };
+  top_products: { product_id: UUID; product_code: string | null; name: string | null; quantity: number; amount: number }[];
+  orders: PurchaseHistoryOrder[];
+}
