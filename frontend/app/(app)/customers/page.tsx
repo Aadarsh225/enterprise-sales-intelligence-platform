@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { Eye, Pencil, Plus, Trash2 } from "lucide-react";
 
 import { useAuth } from "@/components/auth/AuthProvider";
@@ -9,6 +9,7 @@ import CustomerDetails from "@/components/customers/CustomerDetails";
 import CustomerForm from "@/components/customers/CustomerForm";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import ListToolbar from "@/components/ui/ListToolbar";
+import Pager from "@/components/ui/Pager";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/form";
@@ -17,6 +18,7 @@ import { customersApi } from "@/lib/api/customers";
 import type { Customer, CustomerInput } from "@/lib/api/types";
 import { customerName } from "@/lib/format";
 import { useApiData } from "@/lib/hooks/useApiData";
+import { useDebouncedValue } from "@/lib/hooks/useDebouncedValue";
 import { useSubmitLock } from "@/lib/hooks/useSubmitLock";
 
 type Dialog =
@@ -26,28 +28,30 @@ type Dialog =
   | { kind: "view"; customer: Customer }
   | { kind: "delete"; customer: Customer };
 
-function matches(customer: Customer, term: string): boolean {
-  const haystack = [customer.customer_code, customerName(customer), customer.email, customer.phone, customer.first_name, customer.last_name]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-  return haystack.includes(term);
-}
+const PAGE_SIZE = 25;
 
 function Customers() {
   const toast = useToast();
   const { can } = useAuth();
-  const customers = useApiData(customersApi.list);
   const [search, setSearch] = useState("");
+  const [offset, setOffset] = useState(0);
+  // Searching and paging run on the server, newest customers first.
+  const term = useDebouncedValue(search.trim());
+  const loader = useCallback(
+    (signal: AbortSignal) => customersApi.page({ search: term, sort: "newest", limit: PAGE_SIZE, offset }, signal),
+    [term, offset],
+  );
+  const customers = useApiData(loader);
   const [dialog, setDialog] = useState<Dialog>({ kind: "none" });
   const { pending: deleting, acquire: acquireDelete, release: releaseDelete } = useSubmitLock();
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const term = search.trim().toLowerCase();
-  const visible = useMemo(
-    () => (customers.data ?? []).filter((c) => !term || matches(c, term)),
-    [customers.data, term],
-  );
+  const visible = customers.data?.items ?? [];
+  const total = customers.data?.total ?? 0;
+  const onSearch = (value: string) => {
+    setSearch(value);
+    setOffset(0);
+  };
   const close = () => {
     setDialog({ kind: "none" });
     setDeleteError(null);
@@ -57,7 +61,8 @@ function Customers() {
     const created = await customersApi.create(input);
     close();
     toast.success(`Customer ${created.customer_code} created.`);
-    customers.reload();
+    if (offset === 0) customers.reload();
+    else setOffset(0);
   };
 
   const update = (id: string) => async (input: CustomerInput) => {
@@ -74,7 +79,9 @@ function Customers() {
       await customersApi.remove(customer.id);
       close();
       toast.success(`Customer ${customer.customer_code} deleted.`);
-      customers.reload();
+      // Step back when the last row of a later page was removed.
+      if (visible.length === 1 && offset > 0) setOffset(Math.max(0, offset - PAGE_SIZE));
+      else customers.reload();
     } catch (error) {
       setDeleteError(error instanceof ApiError ? error.message : "The customer could not be deleted.");
     } finally {
@@ -86,9 +93,9 @@ function Customers() {
     <div className="space-y-6">
       <ListToolbar
         title="Customers"
-        subtitle={customers.data ? `${customers.data.length} customer${customers.data.length === 1 ? "" : "s"}` : "Customer records"}
+        subtitle={customers.data ? `${total} customer${total === 1 ? "" : "s"}${term ? " found" : ""}` : "Customer records"}
         search={search}
-        onSearch={setSearch}
+        onSearch={onSearch}
         searchLabel="Search customers"
         onRefresh={customers.reload}
         refreshing={customers.loading}
@@ -109,7 +116,7 @@ function Customers() {
           <ErrorState error={customers.error} onRetry={customers.reload} />
         ) : visible.length === 0 ? (
           term ? (
-            <EmptyState title="No matching customers" description={`Nothing matches "${search.trim()}".`} />
+            <EmptyState title="No matching customers" description={`Nothing matches "${term}".`} />
           ) : (
             <EmptyState
               title="No customers yet"
@@ -183,6 +190,19 @@ function Customers() {
           </div>
         )}
       </div>
+
+      {customers.data && (
+        <Pager
+          label="Customers"
+          // The range describes the rows on screen, so it follows the loaded page,
+          // not the page being requested.
+          offset={customers.data.offset}
+          limit={PAGE_SIZE}
+          total={total}
+          busy={customers.loading || customers.data.offset !== offset}
+          onChange={setOffset}
+        />
+      )}
 
       {dialog.kind === "create" && <CustomerForm onSubmit={create} onClose={close} />}
       {dialog.kind === "edit" && <CustomerForm customer={dialog.customer} onSubmit={update(dialog.customer.id)} onClose={close} />}
