@@ -479,6 +479,12 @@ EXPECTED_OPERATIONS = PUBLIC_OPERATIONS | {("get", f"{API}/auth/me")} | {
     ("post", f"{API}/inventory/movements"),
     # Audit log (Day 17): read-only, administrators only.
     ("get", f"{API}/audit-logs"),
+    # Customer addresses and purchase history (Day 18).
+    ("get", f"{API}/customers/{{customer_id}}/addresses"),
+    ("post", f"{API}/customers/{{customer_id}}/addresses"),
+    ("put", f"{API}/customers/{{customer_id}}/addresses/{{address_id}}"),
+    ("delete", f"{API}/customers/{{customer_id}}/addresses/{{address_id}}"),
+    ("get", f"{API}/customers/{{customer_id}}/purchase-history"),
 }
 
 

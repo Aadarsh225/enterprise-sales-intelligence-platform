@@ -14,11 +14,15 @@ from app.api.departments import router as departments_router
 from app.api.employees import router as employees_router
 from app.api.sales_targets import router as sales_targets_router
 from app.api.audit_logs import router as audit_logs_router
+from app.api.customer_addresses import router as customer_addresses_router
+from app.api.customer_history import router as customer_history_router
 
 api_router = APIRouter()
 
 api_router.include_router(health_router)
 api_router.include_router(customers_router)
+api_router.include_router(customer_addresses_router)
+api_router.include_router(customer_history_router)
 api_router.include_router(products_router)
 api_router.include_router(categories_router)
 api_router.include_router(suppliers_router)
