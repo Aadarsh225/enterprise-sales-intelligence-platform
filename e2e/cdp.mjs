@@ -157,7 +157,8 @@ export async function launch() {
       return b.waitFor("location.pathname === '/login'", 15000, "login page after sign out");
     },
     async close() {
-      try { await send("Browser.close"); } catch { /* closing */ }
+      // The browser may drop the socket before it answers; never wait forever.
+      try { await Promise.race([send("Browser.close"), sleep(3000)]); } catch { /* closing */ }
       ws.close();
       await sleep(500);
       proc.kill();

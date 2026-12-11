@@ -107,9 +107,13 @@ try {
   console.log("== Orders take stock ==");
   await b.goto("/orders");
   await b.waitFor("[...document.querySelectorAll('button')].some(e => e.innerText.trim() === 'New order' && !e.disabled)", 20000);
-  await sleep(800);
-  await b.clickText("New order");
-  check("order form opens", await b.waitFor("document.querySelector('#order-customer')", 10000));
+  // Retry the click: it can land before the page has attached its handlers.
+  let formOpen = false;
+  for (let i = 0; i < 10 && !formOpen; i++) {
+    await b.clickText("New order");
+    formOpen = await b.waitFor("document.querySelector('#order-customer')", 1500);
+  }
+  check("order form opens", formOpen);
   await sleep(300);
   check("product picker shows stock", await b.waitFor(`[...document.querySelectorAll('#item-1-product option')].some(o => o.value === ${JSON.stringify(A.id)} && o.textContent.includes('3 in stock'))`, 5000));
   await b.fill("#order-customer", customer.id);
