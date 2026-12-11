@@ -1,5 +1,5 @@
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -16,6 +16,12 @@ from app.db.session import get_db
 from app.models.identity import User
 from app.schemas.common import APIResponse
 from app.schemas.user import UserLogin, UserRegister
+from app.services.audit import (
+    ACTION_LOGIN,
+    ACTION_LOGIN_FAILED,
+    record_event,
+    set_audit_context,
+)
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -35,7 +41,13 @@ def serialize_user(user: User) -> dict:
     response_model=APIResponse,
     status_code=status.HTTP_201_CREATED,
 )
-def register_user(user: UserRegister, db: Session = Depends(get_db)):
+def register_user(
+    user: UserRegister,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    # Recorded as a self-registration: there is no signed-in actor yet.
+    set_audit_context(db, None, request)
     email = str(user.email)
 
     if db.scalar(select(User.id).where(User.email == email)) is not None:
@@ -70,11 +82,26 @@ def register_user(user: UserRegister, db: Session = Depends(get_db)):
     )
 
 
+def _login_failed(db: Session, user_id, email: str, reason: str) -> None:
+    """Record a rejected sign-in. The password is never recorded."""
+    record_event(
+        db,
+        ACTION_LOGIN_FAILED,
+        "users",
+        resource_id=user_id,
+        new_values={"email": email, "reason": reason},
+    )
+    db.commit()
+
+
 @router.post("/login", response_model=APIResponse)
-def login_user(user: UserLogin, db: Session = Depends(get_db)):
-    existing_user = db.scalar(select(User).where(User.email == str(user.email)))
+def login_user(user: UserLogin, request: Request, db: Session = Depends(get_db)):
+    email = str(user.email)
+    existing_user = db.scalar(select(User).where(User.email == email))
+    set_audit_context(db, existing_user.id if existing_user else None, request)
 
     if not existing_user:
+        _login_failed(db, None, email, "unknown email")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
@@ -84,12 +111,14 @@ def login_user(user: UserLogin, db: Session = Depends(get_db)):
         user.password,
         existing_user.password_hash,
     ):
+        _login_failed(db, existing_user.id, email, "wrong password")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
 
     if not existing_user.is_active:
+        _login_failed(db, existing_user.id, email, "inactive account")
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User account is inactive",
@@ -101,6 +130,9 @@ def login_user(user: UserLogin, db: Session = Depends(get_db)):
             "email": existing_user.email,
         }
     )
+
+    record_event(db, ACTION_LOGIN, "users", resource_id=existing_user.id)
+    db.commit()
 
     return APIResponse(
         message="Login successful",
