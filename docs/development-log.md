@@ -2144,3 +2144,46 @@ Let lists grow without loading everything, give customers real addresses, and sh
 ### Status
 
 Day 18 completed.
+
+## Day 19 – Data Engineering: CSV Imports and Data Quality
+
+### Objective
+
+Load customers and products from CSV files safely, and check the quality of the business data.
+
+### Work Completed
+
+1. **Import batches.** A new `import_batches` table records every import run: status, row counts, rejected-row errors and who ran it. The migration is additive.
+2. **Ingest pipeline (`app/services/ingest.py`).**
+   - Parses UTF-8 CSV and normalizes values.
+   - Validates each row with the API's own schemas.
+   - Resolves categories by name and suppliers by code.
+   - Finds duplicates in the file and in the database.
+   - Loads valid rows in one transaction. Product stock is recorded in the ledger as opening stock, and created records are audited.
+3. **Import API.**
+   - `POST /imports/{customers|products}`: a dry run by default, with an optional `skip_invalid`.
+   - Import history and column templates. ADMIN and MANAGER only.
+4. **Data-quality checks (`app/services/data_quality.py`).** Fourteen read-only rules cover customers, products, inventory, orders and employees. Each reports records examined, records failing and up to five examples. Served by `GET /data-quality` for ADMIN, MANAGER and ANALYST.
+5. **Command-line tools.**
+   - `python -m scripts.import_csv` validates or loads a file.
+   - `python -m scripts.data_quality_report` prints the checks and exits 1 when an error-severity check fails, so it can gate a pipeline.
+6. **Frontend.**
+   - New Data import page: validate first, then import every row or only the valid ones. It shows row errors, offers a template and lists the history.
+   - New Data quality page.
+   - Navigation items can now name several roles.
+7. **Docs.** New `docs/data-engineering.md` with file formats, usage and the list of checks.
+
+### Test Results
+
+- Backend pytest: 962 passed, 1 skipped. New: `tests/test_imports.py`, `tests/test_data_quality.py` and `tests/test_scripts.py`.
+- TypeScript, ESLint and `next build`: clean.
+- End-to-end: 14 suites, all passing, including the new `check_data.mjs` (39 checks), which uploads real CSV files through the browser.
+
+### Database Notes
+
+- The `import_batches` migration (`5b7e2c91d3a4`) was applied to `nexasales_db`, `nexasales_test` and `nexasales_e2e_test`. No existing rows were changed or removed.
+- The data-quality report, run read-only against `nexasales_db`, found no business records yet, so every check passes.
+
+### Status
+
+Day 19 completed.
