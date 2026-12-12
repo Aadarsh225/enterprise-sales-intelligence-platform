@@ -11,7 +11,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from app.api.listing import PageParams, page_params
+from app.api.listing import PageParams, page_list, page_params
 from app.core.permissions import require_role
 from app.db.session import get_db
 from app.schemas.common import APIResponse
@@ -25,18 +25,6 @@ readers = require_role(*ALL_ROLES)
 DateFrom = Query(default=None, description="First day of the period (UTC). Default: 29 days before date_to")
 DateTo = Query(default=None, description="Last day of the period (UTC), inclusive. Default: today")
 Limit = Query(default=10, ge=1, le=100, description="Number of rows to return")
-
-
-def _page(rows: list, paging: PageParams) -> list | dict:
-    """Same contract as the other list endpoints: a list, or a page with a total."""
-    if paging.limit is None:
-        return rows
-    return {
-        "items": rows[paging.offset : paging.offset + paging.limit],
-        "total": len(rows),
-        "limit": paging.limit,
-        "offset": paging.offset,
-    }
 
 
 @router.get("/summary", response_model=APIResponse)
@@ -146,4 +134,4 @@ def get_rfm_customers(
     if segment:
         customers = [c for c in customers if c["segment"] == segment]
     customers.sort(key=lambda c: (-c["monetary"], c["customer_code"]))
-    return APIResponse(message="Customer RFM scores retrieved", data=_page(rfm.customers_out(customers), paging))
+    return APIResponse(message="Customer RFM scores retrieved", data=page_list(rfm.customers_out(customers), paging))

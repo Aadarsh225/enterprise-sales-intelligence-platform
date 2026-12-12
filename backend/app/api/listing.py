@@ -62,3 +62,15 @@ def list_or_page(db: Session, statement: Select, page: PageParams, serialize: Ca
         "limit": page.limit,
         "offset": page.offset,
     }
+
+
+def page_list(rows: list, page: PageParams) -> list | dict:
+    """list_or_page for rows already in memory: the same response contract."""
+    if page.limit is None:
+        return rows
+    return {
+        "items": rows[page.offset : page.offset + page.limit],
+        "total": len(rows),
+        "limit": page.limit,
+        "offset": page.offset,
+    }
