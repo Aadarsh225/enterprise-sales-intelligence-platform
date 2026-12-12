@@ -12,7 +12,7 @@ try {
 
   console.log("== Every navigation link resolves ==");
   const links = await b.eval("[...new Set([...document.querySelectorAll('a[href^=\"/\"]')].map(a => a.getAttribute('href')))]");
-  check("sidebar exposes the expected links", ["/", "/customers", "/products", "/categories", "/suppliers", "/inventory", "/orders", "/payments", "/employees", "/departments", "/targets", "/analytics", "/settings"].every((h) => links.includes(h)), JSON.stringify(links));
+  check("sidebar exposes the expected links", ["/", "/customers", "/products", "/categories", "/suppliers", "/inventory", "/orders", "/payments", "/employees", "/departments", "/targets", "/analytics", "/analytics/segments", "/settings"].every((h) => links.includes(h)), JSON.stringify(links));
   for (const href of links) {
     const r = await fetch(`${BASE}${href}`, { redirect: "manual" });
     // Without a session the proxy redirects to /login; a broken link would be a 404.
@@ -23,25 +23,15 @@ try {
   check("dead header search/notification controls removed", !(await b.eval("!!document.querySelector('[aria-label=Notifications]') || !!document.querySelector('header input')")));
 
   console.log("== Analytics uses real data ==");
-  const orders = (await api("GET", "/orders")).body.data;
+  const sales = (await api("GET", "/analytics/summary")).body.data;
   await b.goto("/analytics");
-  await b.waitFor("document.querySelector('[data-testid=status-table]') || document.body.innerText.includes('No orders yet')", 20000);
+  await b.waitFor("document.querySelector('[data-testid=kpi-cards]')", 20000);
   const t = await b.text();
-  check("analytics explains what is not available", t.includes("Trends, growth rates and forecasts need historical reporting"));
-  check("no invented growth/conversion figures", !/conversion rate|growth rate:\s*[\d.]+%|\+\d+(\.\d+)?%/i.test(t));
-  if (orders.length) {
-    check("order count matches API", t.includes(`${orders.length.toLocaleString("en-US")} order${orders.length === 1 ? "" : "s"} in total`));
-    for (const status of ["PENDING", "CANCELLED"]) {
-      const subset = orders.filter((o) => o.status === status);
-      const row = await b.eval(`[...document.querySelectorAll('[data-testid=status-table] tbody tr')].find(r => r.innerText.toUpperCase().startsWith(${JSON.stringify(status)}))?.innerText ?? ''`);
-      const value = subset.reduce((s, o) => s + o.total_amount, 0);
-      check(`${status} row matches API (${subset.length}, ${money(value)})`, row.includes(money(value)) && row.split("\t")[1]?.trim() === String(subset.length), JSON.stringify(row));
-    }
-    const productTotals = new Map();
-    for (const o of orders.filter((o) => o.status !== "CANCELLED")) for (const i of o.items) productTotals.set(i.product_id, (productTotals.get(i.product_id) ?? 0) + i.subtotal);
-    const top = Math.max(...productTotals.values());
-    check(`top product value matches API (${money(top)})`, await b.eval(`[...document.querySelectorAll('table')][1]?.querySelector('tbody tr')?.innerText.includes(${JSON.stringify(money(top))}) ?? false`));
-  }
+  check("analytics explains its definitions", t.includes("Order value is the total of non-cancelled orders placed in the period"));
+  check("no invented conversion figures", !/conversion rate/i.test(t));
+  const kpiOrders = await b.eval("document.querySelector('[data-testid=kpi-orders] [data-testid=kpi-value]')?.innerText");
+  check("orders KPI matches the analytics API", kpiOrders === sales.current.orders.toLocaleString("en-US"), `${kpiOrders} vs ${sales.current.orders}`);
+  check("order value KPI matches the analytics API", (await b.eval("document.querySelector('[data-testid=kpi-order_value] [data-testid=kpi-value]')?.innerText")) === money(sales.current.order_value));
 
   console.log("== Settings shows the account from /auth/me ==");
   await b.goto("/settings");
@@ -60,7 +50,7 @@ try {
 
   console.log("== Phone-width layout (375px) ==");
   await b.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 800, deviceScaleFactor: 2, mobile: true });
-  for (const path of ["/", "/customers", "/products", "/categories", "/suppliers", "/inventory", "/orders", "/payments", "/employees", "/departments", "/targets", "/analytics", "/settings"]) {
+  for (const path of ["/", "/customers", "/products", "/categories", "/suppliers", "/inventory", "/orders", "/payments", "/employees", "/departments", "/targets", "/analytics", "/analytics/segments", "/settings"]) {
     await b.goto(path);
     await b.waitFor("document.querySelector('main') && !document.body.innerText.includes('Loading')", 20000);
     await sleep(300);
