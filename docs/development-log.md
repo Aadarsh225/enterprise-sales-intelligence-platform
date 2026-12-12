@@ -2265,3 +2265,42 @@ The models are small, transparent statistical methods in plain Python (`app/serv
 ### Status
 
 Day 21 completed.
+
+## Day 22 – BI Views and the Power BI Dataset
+
+### Objective
+
+Prepare the data for Power BI: a reporting layer in PostgreSQL, secure read-only access, an offline export, and the measures for the three dashboards in the requirements.
+
+### Work Completed
+
+1. **bi schema (migration `7d3f9a1c2b64`).** Twelve read-only views forming a star schema. They follow the API's rules: UTC days with `YYYYMMDD` date keys, cancelled orders flagged, payments counted when completed, low stock and target achievement as on their pages. Customer emails, phone numbers, users and audit entries are not exposed.
+   - Dimensions: `dim_date`, `dim_customer`, `dim_product`, `dim_department`, `dim_employee`.
+   - Facts: `fact_orders`, `fact_order_lines`, `fact_payments`, `fact_inventory_movements`, `fact_stock`, `fact_sales_targets`.
+   - Summary: `customer_summary`.
+2. **CSV export (`python -m scripts.export_bi`).** Writes every view plus the RFM and churn scores from one read-only, consistent snapshot. Files are UTF-8 with a BOM, with a `manifest.json` of row counts. The `bi-export/` folder is ignored by Git.
+3. **Read-only login (`power-bi/create_bi_reader.sql`).** Creates `nexasales_bi`, which can select from the `bi` views only, with read-only sessions. The password is set interactively and never stored.
+4. **Power BI files.** `power-bi/nexasales.pbids` (a connection file) and `power-bi/measures.dax` (measures for executive sales, customer intelligence, inventory and sales targets).
+5. **Docs.** New `docs/power-bi.md` (views, login, connection, relationships, dashboard layouts and the manual Desktop steps) and `power-bi/README.md`.
+
+### Test Results
+
+- Backend pytest: 1033 passed, 1 skipped.
+  - `tests/test_bi_views.py` (10 tests) checks the views against the API: order payments, analytics totals, inventory status and sales-target achievement.
+  - `tests/test_bi_reader.py` (3 tests) runs the role script inside a rolled-back transaction. The role can read `bi`, is refused `public` tables and writes, and no role is left behind.
+  - `tests/test_scripts.py` has 2 new export tests.
+- The export ran read-only against `nexasales_db`: 14 files. Every business view was empty, and `dim_date` covered 2026–2027.
+
+### Database Notes
+
+- Migration `7d3f9a1c2b64` (views only) was applied to `nexasales_db`, `nexasales_test` and `nexasales_e2e_test`. No tables or rows changed.
+- The `nexasales_bi` role was not created on the server: creating a login with a password is left to the database owner (see `docs/power-bi.md`).
+
+### Manual Steps Remaining
+
+- Create the `nexasales_bi` login and set its password.
+- In Power BI Desktop: connect, set up the model and build the three report pages, following `docs/power-bi.md`.
+
+### Status
+
+Day 22 completed (repository side). The Power BI Desktop work is manual.
