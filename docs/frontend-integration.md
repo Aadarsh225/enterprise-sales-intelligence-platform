@@ -88,6 +88,10 @@ All identifiers are UUID strings.
 | `POST /sales-targets`, `PUT /sales-targets/{id}` | ADMIN, MANAGER | exactly one of `employee_id` or `department_id`, `target_period` (any day; stored as the month start), `target_amount` (> 0). One target per owner and month (409) |
 | `DELETE /sales-targets/{id}` | ADMIN | |
 | `GET /audit-logs` | ADMIN | the audit trail, newest first (added Day 17): `items` (`action` `CREATE`/`UPDATE`/`DELETE`/`LOGIN`/`LOGIN_FAILED`, `resource_type` table name, `resource_id`, `old_values`, `new_values`, `user_email`, `user_name`, `ip_address`, `user_agent`), `total`, `limit`, `offset`. Filters: `resource_type`, `resource_id`, `user_id`, `action`, `created_from`, `created_to`; `limit` 1–500 (default 100), `offset`. Read-only |
+| `POST /imports/{resource}` | ADMIN, MANAGER | `resource` is `customers` or `products`. Body `{file_name, content, dry_run (default true), skip_invalid (default false)}` with the CSV text (≤ 2,000,000 characters, ≤ 5,000 rows). Returns the import batch with `status` (`VALIDATED` dry run, `IMPORTED`, `REJECTED`), row counts and `errors` (`row` is the file line). 422 for an unusable file (added Day 19) |
+| `GET /imports`, `GET /imports/{id}` | ADMIN, MANAGER | import history, newest first (`error_count` in the list, `errors` on one import); `?resource_type=` and paging |
+| `GET /imports/templates/{resource}` | ADMIN, MANAGER | the CSV columns: `required`, `optional`, `header`, `max_rows` |
+| `GET /data-quality` | ADMIN, MANAGER, ANALYST | rule checks over live data: `summary` and `checks` (`severity`, `examined`, `failing`, up to 5 `sample` records); `?entity=` filters (added Day 19). Read-only |
 
 Order responses also include `order_date` (ISO 8601 with time zone), added on
 Day 12 for the dashboard's recent-orders table and monthly chart. The field is
@@ -109,6 +113,13 @@ Since Day 16 orders accept an optional `salesperson_id` (an active employee;
 404 "Salesperson not found", 422 "Salesperson is inactive") and return it.
 On update, leaving the field out keeps the current salesperson and `null`
 clears it, so existing clients are unaffected.
+
+Since Day 19 administrators and managers can load customers and products from
+CSV files on the Data import page (`/data-import`): a file is validated first
+and imported only when every row is valid, or with the invalid rows skipped.
+The Data quality page (`/data-quality`) runs the rule checks for ADMIN, MANAGER
+and ANALYST. Navigation links to both are shown only to those roles. See
+`docs/data-engineering.md` for file formats and the command-line tools.
 
 Since Day 18 the customer, product, order, payment and employee lists accept
 filters and opt-in paging. Without `limit` they return every match as a list,
