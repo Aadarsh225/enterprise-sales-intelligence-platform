@@ -114,6 +114,14 @@ Since Day 16 orders accept an optional `salesperson_id` (an active employee;
 On update, leaving the field out keeps the current salesperson and `null`
 clears it, so existing clients are unaffected.
 
+Since Day 21 the backend also serves predictive insights under `/insights`
+(every role may read them): `forecast` (`granularity`, `metric=order_value|orders`,
+`horizon`), `churn` (paged, filterable by `risk_level`), `churn/summary`,
+`anomalies/days` and `anomalies/orders` (period defaults to the last 90 days).
+Each response says whether the model had enough history (`available`) and, if
+not, why (`reason`). The Insights page (`/insights`) shows all three. See
+`docs/predictive-insights.md` for the methods.
+
 Since Day 20 the backend computes sales analytics under `/analytics` (every
 role may read them): `summary` (KPIs with the change from the previous period
 of the same length), `trend` (`granularity=day|week|month`, every bucket
@@ -210,6 +218,7 @@ Next.js server uses it to reach FastAPI.
 | `/employees`, `/departments`, `/targets` | employee, department and sales target CRUD | Employees are picked from active departments; departments and employees with history cannot be deleted (deactivate them). Targets are set per employee or department and month and show target, achieved value, order count and a progress bar, all from the API. The order form offers active employees as salesperson and order details show who is credited. Controls follow `employee:*` and `target:*`. |
 | `/analytics` | `GET /analytics/summary`, `/trend`, `/status`, `/top-products`, `/top-customers`, `/categories`, `/salespeople` | Period presets (7, 30, 90 days, 12 months) and custom UTC ranges; KPI cards with the change from the previous period; sales trend by day, week or month with a tooltip and a table view; breakdowns by status, product, customer, category and salesperson. |
 | `/analytics/segments` | `GET /analytics/rfm/segments`, `GET /analytics/rfm` | RFM segment summary and a paged list of scored customers, filterable by segment and reference day. |
+| `/insights` | `GET /insights/forecast`, `/churn`, `/churn/summary`, `/anomalies/days`, `/anomalies/orders` | Sales forecast with its 80% range, method and backtest; churn risk by level with a paged customer list; unusual sales days and orders. Each panel explains when there is not enough history. |
 | `/settings` | `GET /auth/me` | Name, email, roles, permission matrix and session expiry (read-only; there are no profile endpoints) |
 
 Every form uses a synchronous submit lock (`useSubmitLock`), so repeated clicks or Enter presses in the same tick send one request. Every list has loading, empty, error and "access restricted" (403) states. Unknown routes show a 404 page, and unexpected rendering errors are caught by a root error boundary.
