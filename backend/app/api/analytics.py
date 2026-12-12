@@ -1,0 +1,149 @@
+"""Sales analytics and RFM segmentation endpoints (Day 20).
+
+All read-only and open to every role: they report on the business as a whole
+and expose no personal data beyond customer names and codes that every role
+can already list. Periods are whole UTC days; see app/services/analytics.py
+for the exact definitions.
+"""
+from datetime import date
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
+
+from app.api.listing import PageParams, page_params
+from app.core.permissions import require_role
+from app.db.session import get_db
+from app.schemas.common import APIResponse
+from app.services import analytics, rfm
+
+router = APIRouter(prefix="/analytics", tags=["Analytics"])
+
+ALL_ROLES = ("ADMIN", "MANAGER", "SALES", "ANALYST")
+readers = require_role(*ALL_ROLES)
+
+DateFrom = Query(default=None, description="First day of the period (UTC). Default: 29 days before date_to")
+DateTo = Query(default=None, description="Last day of the period (UTC), inclusive. Default: today")
+Limit = Query(default=10, ge=1, le=100, description="Number of rows to return")
+
+
+def _page(rows: list, paging: PageParams) -> list | dict:
+    """Same contract as the other list endpoints: a list, or a page with a total."""
+    if paging.limit is None:
+        return rows
+    return {
+        "items": rows[paging.offset : paging.offset + paging.limit],
+        "total": len(rows),
+        "limit": paging.limit,
+        "offset": paging.offset,
+    }
+
+
+@router.get("/summary", response_model=APIResponse)
+def get_summary(
+    date_from: date | None = DateFrom,
+    date_to: date | None = DateTo,
+    current_user: dict = Depends(readers),
+    db: Session = Depends(get_db),
+):
+    start, end = analytics.resolve_period(date_from, date_to)
+    return APIResponse(message="Sales summary generated", data=analytics.summary(db, start, end))
+
+
+@router.get("/trend", response_model=APIResponse)
+def get_trend(
+    date_from: date | None = DateFrom,
+    date_to: date | None = DateTo,
+    granularity: Literal[analytics.GRANULARITIES] = Query(default="day"),
+    current_user: dict = Depends(readers),
+    db: Session = Depends(get_db),
+):
+    start, end = analytics.resolve_period(date_from, date_to)
+    return APIResponse(message="Sales trend generated", data=analytics.trend(db, start, end, granularity))
+
+
+@router.get("/status", response_model=APIResponse)
+def get_status_breakdown(
+    date_from: date | None = DateFrom,
+    date_to: date | None = DateTo,
+    current_user: dict = Depends(readers),
+    db: Session = Depends(get_db),
+):
+    start, end = analytics.resolve_period(date_from, date_to)
+    return APIResponse(message="Order status breakdown generated", data=analytics.status_breakdown(db, start, end))
+
+
+@router.get("/top-products", response_model=APIResponse)
+def get_top_products(
+    date_from: date | None = DateFrom,
+    date_to: date | None = DateTo,
+    limit: int = Limit,
+    current_user: dict = Depends(readers),
+    db: Session = Depends(get_db),
+):
+    start, end = analytics.resolve_period(date_from, date_to)
+    return APIResponse(message="Top products generated", data=analytics.top_products(db, start, end, limit))
+
+
+@router.get("/top-customers", response_model=APIResponse)
+def get_top_customers(
+    date_from: date | None = DateFrom,
+    date_to: date | None = DateTo,
+    limit: int = Limit,
+    current_user: dict = Depends(readers),
+    db: Session = Depends(get_db),
+):
+    start, end = analytics.resolve_period(date_from, date_to)
+    return APIResponse(message="Top customers generated", data=analytics.top_customers(db, start, end, limit))
+
+
+@router.get("/categories", response_model=APIResponse)
+def get_categories(
+    date_from: date | None = DateFrom,
+    date_to: date | None = DateTo,
+    current_user: dict = Depends(readers),
+    db: Session = Depends(get_db),
+):
+    start, end = analytics.resolve_period(date_from, date_to)
+    return APIResponse(message="Category breakdown generated", data=analytics.by_category(db, start, end))
+
+
+@router.get("/salespeople", response_model=APIResponse)
+def get_salespeople(
+    date_from: date | None = DateFrom,
+    date_to: date | None = DateTo,
+    current_user: dict = Depends(readers),
+    db: Session = Depends(get_db),
+):
+    start, end = analytics.resolve_period(date_from, date_to)
+    return APIResponse(message="Salesperson breakdown generated", data=analytics.by_salesperson(db, start, end))
+
+
+@router.get("/rfm/segments", response_model=APIResponse)
+def get_rfm_segments(
+    as_of: date | None = Query(default=None, description="Reference day (UTC). Default: today"),
+    current_user: dict = Depends(readers),
+    db: Session = Depends(get_db),
+):
+    reference = as_of or analytics.today_utc()
+    customers = rfm.score_customers(db, reference)
+    return APIResponse(
+        message="Customer segments generated",
+        data={"as_of": reference.isoformat(), "customers": len(customers), "segments": rfm.segment_summary(customers)},
+    )
+
+
+@router.get("/rfm", response_model=APIResponse)
+def get_rfm_customers(
+    as_of: date | None = Query(default=None, description="Reference day (UTC). Default: today"),
+    segment: Literal[rfm.SEGMENTS] | None = Query(default=None, description="Only customers in this segment"),
+    paging: PageParams = Depends(page_params),
+    current_user: dict = Depends(readers),
+    db: Session = Depends(get_db),
+):
+    reference = as_of or analytics.today_utc()
+    customers = rfm.score_customers(db, reference)
+    if segment:
+        customers = [c for c in customers if c["segment"] == segment]
+    customers.sort(key=lambda c: (-c["monetary"], c["customer_code"]))
+    return APIResponse(message="Customer RFM scores retrieved", data=_page(rfm.customers_out(customers), paging))

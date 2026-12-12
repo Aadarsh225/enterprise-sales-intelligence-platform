@@ -491,6 +491,16 @@ EXPECTED_OPERATIONS = PUBLIC_OPERATIONS | {("get", f"{API}/auth/me")} | {
     ("get", f"{API}/imports/templates/{{resource}}"),
     ("post", f"{API}/imports/{{resource}}"),
     ("get", f"{API}/data-quality"),
+    # Sales analytics and RFM segmentation (Day 20).
+    ("get", f"{API}/analytics/summary"),
+    ("get", f"{API}/analytics/trend"),
+    ("get", f"{API}/analytics/status"),
+    ("get", f"{API}/analytics/top-products"),
+    ("get", f"{API}/analytics/top-customers"),
+    ("get", f"{API}/analytics/categories"),
+    ("get", f"{API}/analytics/salespeople"),
+    ("get", f"{API}/analytics/rfm"),
+    ("get", f"{API}/analytics/rfm/segments"),
 }
 
 
