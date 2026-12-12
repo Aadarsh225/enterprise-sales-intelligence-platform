@@ -41,6 +41,8 @@ EXPECTED_TABLES = {
     "orders", "order_items", "payments",
     "departments", "employees", "sales_targets",
     "audit_logs",
+    # Added Day 19: CSV import runs.
+    "import_batches",
 }
 
 

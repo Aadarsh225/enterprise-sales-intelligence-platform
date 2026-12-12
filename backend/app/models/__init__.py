@@ -2,6 +2,7 @@
 Base.metadata, which Alembic uses to compare models with the database."""
 from app.models.audit import AuditLog
 from app.models.customers import Customer, CustomerAddress
+from app.models.imports import ImportBatch
 from app.models.identity import Permission, Role, RolePermission, User, UserRole
 from app.models.inventory import DEFAULT_LOCATION_CODE, Inventory, InventoryTransaction
 from app.models.organization import Department, Employee, SalesTarget
@@ -16,6 +17,7 @@ __all__ = [
     "DEFAULT_LOCATION_CODE",
     "Department",
     "Employee",
+    "ImportBatch",
     "Inventory",
     "InventoryTransaction",
     "Order",
