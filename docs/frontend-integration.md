@@ -114,6 +114,17 @@ Since Day 16 orders accept an optional `salesperson_id` (an active employee;
 On update, leaving the field out keeps the current salesperson and `null`
 clears it, so existing clients are unaffected.
 
+Since Day 20 the backend computes sales analytics under `/analytics` (every
+role may read them): `summary` (KPIs with the change from the previous period
+of the same length), `trend` (`granularity=day|week|month`, every bucket
+present, empty ones as zero), `status`, `top-products`, `top-customers`,
+`categories`, `salespeople`, and RFM customer segmentation in `rfm` (paged
+like the other lists, filterable by `segment`) and `rfm/segments`. Periods are
+whole UTC days set by `date_from` and `date_to` (default: the last 30 days, at
+most five years); RFM takes an `as_of` day. The Analytics page (`/analytics`)
+and the Customer segments page (`/analytics/segments`) read only these
+endpoints. See `docs/analytics.md` for the definitions.
+
 Since Day 19 administrators and managers can load customers and products from
 CSV files on the Data import page (`/data-import`): a file is validated first
 and imported only when every row is valid, or with the invalid rows skipped.
@@ -142,14 +153,14 @@ recorded in the inventory ledger, so stock rows are not audited separately.
 The admin-only Audit log page (`/audit`) reads `GET /audit-logs`; its
 navigation link is hidden from other roles.
 
-The backend has no endpoints for revenue
-analytics or period-over-period metrics. The dashboard therefore shows:
+The dashboard computes its widgets from the record lists; period analytics
+are on the Analytics page (see above). It shows:
 
 | Widget | Source |
 |---|---|
 | Total Order Value | Sum of `total_amount` over non-cancelled orders (order value, not confirmed revenue) |
 | Total Orders, Total Customers | Counts from `GET /orders` and `GET /customers` |
-| Growth Rate | Marked "Not available" until a period analytics endpoint exists |
+| Growth Rate | Marked "Not available" on the dashboard; period-over-period change is shown on the Analytics page |
 | Order Value Overview chart | Monthly sum of non-cancelled order totals by `order_date` |
 | Recent Orders | The five most recent orders, with customer and product names |
 
@@ -197,7 +208,8 @@ Next.js server uses it to reach FastAPI.
 | `/payments` | `GET /payments`; order details use `GET/POST/PUT/DELETE /payments` | Order details show the payment status, amount paid, pending payments and balance due, list the order's payments and let permitted users record a payment (amount defaults to the open balance, which excludes pending payments), complete, fail or cancel a pending payment, refund a completed one, or delete one that is not a financial record. The orders list has a Payment column. `/payments` is a read-only, searchable register whose rows link to their orders. |
 | `/inventory` | `GET /inventory`, `GET/POST /inventory/movements`, `PUT /inventory/{id}/reorder-level` | Stock per product with In stock / Low stock / Out of stock badges, a low-stock filter and search. Users with `product:update` record stock in, stock out and adjustments and set reorder levels; everyone can open a product's ledger, whose sales link to their orders. The order form shows units in stock for each product. |
 | `/employees`, `/departments`, `/targets` | employee, department and sales target CRUD | Employees are picked from active departments; departments and employees with history cannot be deleted (deactivate them). Targets are set per employee or department and month and show target, achieved value, order count and a progress bar, all from the API. The order form offers active employees as salesperson and order details show who is credited. Controls follow `employee:*` and `target:*`. |
-| `/analytics` | `GET /orders`, `/customers`, `/products` | Orders by status, top products and top customers by order value, all computed from current records. States that trends and growth are not available. |
+| `/analytics` | `GET /analytics/summary`, `/trend`, `/status`, `/top-products`, `/top-customers`, `/categories`, `/salespeople` | Period presets (7, 30, 90 days, 12 months) and custom UTC ranges; KPI cards with the change from the previous period; sales trend by day, week or month with a tooltip and a table view; breakdowns by status, product, customer, category and salesperson. |
+| `/analytics/segments` | `GET /analytics/rfm/segments`, `GET /analytics/rfm` | RFM segment summary and a paged list of scored customers, filterable by segment and reference day. |
 | `/settings` | `GET /auth/me` | Name, email, roles, permission matrix and session expiry (read-only; there are no profile endpoints) |
 
 Every form uses a synchronous submit lock (`useSubmitLock`), so repeated clicks or Enter presses in the same tick send one request. Every list has loading, empty, error and "access restricted" (403) states. Unknown routes show a 404 page, and unexpected rendering errors are caught by a root error boundary.
