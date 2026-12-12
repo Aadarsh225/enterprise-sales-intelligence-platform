@@ -397,3 +397,70 @@ export interface PurchaseHistory {
   top_products: { product_id: UUID; product_code: string | null; name: string | null; quantity: number; amount: number }[];
   orders: PurchaseHistoryOrder[];
 }
+
+export type ImportResource = "customers" | "products";
+export type ImportStatus = "VALIDATED" | "IMPORTED" | "REJECTED";
+
+export interface ImportRowError {
+  /** Line number in the file; the header is line 1. */
+  row: number;
+  field: string | null;
+  message: string;
+}
+
+export interface ImportBatch {
+  id: UUID;
+  resource_type: ImportResource;
+  file_name: string;
+  status: ImportStatus;
+  dry_run: boolean;
+  total_rows: number;
+  valid_rows: number;
+  imported_rows: number;
+  rejected_rows: number;
+  created_by: UUID | null;
+  created_by_email: string | null;
+  created_at: string | null;
+}
+
+export interface ImportResult extends ImportBatch {
+  errors: ImportRowError[];
+}
+
+export interface ImportListItem extends ImportBatch {
+  error_count: number;
+}
+
+export interface ImportTemplate {
+  resource_type: ImportResource;
+  required: string[];
+  optional: string[];
+  header: string;
+  max_rows: number;
+}
+
+export interface ImportInput {
+  file_name: string;
+  content: string;
+  dry_run: boolean;
+  skip_invalid: boolean;
+}
+
+export type QualitySeverity = "error" | "warning";
+
+export interface QualityCheck {
+  id: string;
+  entity: string;
+  severity: QualitySeverity;
+  title: string;
+  description: string;
+  examined: number;
+  failing: number;
+  passed: boolean;
+  sample: { id: UUID; label: string }[];
+}
+
+export interface QualityReport {
+  summary: { checks: number; passed: number; failed: number; errors: number; warnings: number };
+  checks: QualityCheck[];
+}
