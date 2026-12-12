@@ -490,6 +490,7 @@ EXPECTED_OPERATIONS = PUBLIC_OPERATIONS | {("get", f"{API}/auth/me")} | {
     ("get", f"{API}/imports/{{import_id}}"),
     ("get", f"{API}/imports/templates/{{resource}}"),
     ("post", f"{API}/imports/{{resource}}"),
+    ("get", f"{API}/data-quality"),
 }
 
 

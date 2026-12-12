@@ -17,6 +17,7 @@ from app.api.audit_logs import router as audit_logs_router
 from app.api.customer_addresses import router as customer_addresses_router
 from app.api.customer_history import router as customer_history_router
 from app.api.imports import router as imports_router
+from app.api.data_quality import router as data_quality_router
 
 api_router = APIRouter()
 
@@ -35,4 +36,5 @@ api_router.include_router(employees_router)
 api_router.include_router(sales_targets_router)
 api_router.include_router(audit_logs_router)
 api_router.include_router(imports_router)
+api_router.include_router(data_quality_router)
 api_router.include_router(auth_router)
