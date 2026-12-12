@@ -14,8 +14,8 @@ from app.db.base import Base
 from app.models.mixins import CreatedAtMixin, UUIDPrimaryKeyMixin
 
 IMPORT_RESOURCES = ("customers", "products")
-# VALIDATED: dry run without errors. IMPORTED: rows were written.
-# REJECTED: errors were found and nothing was written.
+# VALIDATED: a dry run (nothing written). IMPORTED: rows were written.
+# REJECTED: a real run that wrote nothing because rows had errors.
 IMPORT_STATUSES = ("VALIDATED", "IMPORTED", "REJECTED")
 
 
