@@ -611,3 +611,110 @@ export interface RfmQuery {
   limit: number;
   offset: number;
 }
+
+// --------------------------------------------------------------------------- //
+// Predictive insights (Day 21). Each model reports `available: false` with a
+// reason when the recorded history is too short.
+// --------------------------------------------------------------------------- //
+
+export type ForecastMetric = "order_value" | "orders";
+
+export interface ForecastPoint {
+  period_start: string;
+  value: number;
+  lower: number;
+  upper: number;
+}
+
+export interface SalesForecast {
+  available: boolean;
+  reason: string | null;
+  granularity: TrendGranularity;
+  metric: ForecastMetric;
+  horizon: number;
+  method: string;
+  interval_percent: number;
+  history: { period_start: string; value: number }[];
+  forecast: ForecastPoint[];
+  model: { alpha: number; beta: number; phi: number; residual_sd: number } | null;
+  backtest: { periods: number; mae: number; naive_mae: number; mape_percent: number | null; beats_naive: boolean } | null;
+}
+
+export type ChurnRiskLevel = "low" | "medium" | "high";
+
+export interface ChurnCustomer {
+  customer_id: UUID;
+  customer_code: string;
+  name: string;
+  orders: number;
+  order_days: number;
+  monetary: number;
+  last_order_day: string;
+  days_since_last_order: number;
+  expected_gap_days: number;
+  expected_next_order: string;
+  days_overdue: number;
+  churn_risk: number;
+  risk_level: ChurnRiskLevel;
+}
+
+export interface ChurnCustomerPage {
+  items: ChurnCustomer[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface ChurnSummary {
+  as_of: string;
+  method: string;
+  prior_weight: number;
+  available: boolean;
+  reason: string | null;
+  typical_gap_days: number | null;
+  customers: number;
+  levels: { risk_level: ChurnRiskLevel; customers: number; share_percent: number; monetary: number }[];
+}
+
+export interface UnusualDay {
+  day: string;
+  orders: number;
+  order_value: number;
+  expected_value: number;
+  score: number;
+  direction: "high" | "low";
+}
+
+export interface UnusualDays {
+  period: AnalyticsPeriod;
+  method: string;
+  threshold: number;
+  window_days: number;
+  available: boolean;
+  reason: string | null;
+  scored_days: number;
+  days: UnusualDay[];
+}
+
+export interface UnusualOrder {
+  order_id: UUID;
+  order_number: string;
+  order_date: string;
+  customer_code: string;
+  customer_name: string;
+  total_amount: number;
+  score: number;
+  direction: "high" | "low";
+}
+
+export interface UnusualOrders {
+  period: AnalyticsPeriod;
+  method: string;
+  threshold: number;
+  baseline_days: number;
+  available: boolean;
+  reason: string | null;
+  typical_order_value: number | null;
+  scored_orders: number;
+  orders: UnusualOrder[];
+}
