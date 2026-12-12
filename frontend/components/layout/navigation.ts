@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   CreditCard,
   LayoutDashboard,
+  Lightbulb,
   Package,
   Tags,
   Truck,
@@ -42,6 +43,7 @@ export const workspaceNavigation: NavItem[] = [
   { name: "Sales targets", href: "/targets", icon: Goal, description: "Monthly targets and progress" },
   { name: "Analytics", href: "/analytics", icon: ChartNoAxesCombined, description: "Sales analytics" },
   { name: "Customer segments", href: "/analytics/segments", icon: UsersRound, description: "Recency, frequency and spend scores" },
+  { name: "Insights", href: "/insights", icon: Lightbulb, description: "Forecasts, churn risk and unusual activity" },
   { name: "Data quality", href: "/data-quality", icon: ShieldCheck, description: "Checks on your business data", roles: ["ADMIN", "MANAGER", "ANALYST"] },
   { name: "Data import", href: "/data-import", icon: FileUp, description: "Load customers and products from CSV", roles: ["ADMIN", "MANAGER"] },
 ];
