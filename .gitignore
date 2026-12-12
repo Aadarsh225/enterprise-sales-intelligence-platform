@@ -61,3 +61,6 @@ temp/
 *.key
 *.crt
 __pycache__/
+
+# Power BI CSV exports (python -m scripts.export_bi)
+bi-export/
