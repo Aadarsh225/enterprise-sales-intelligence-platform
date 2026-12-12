@@ -79,3 +79,72 @@ def test_quality_report_json(capsys):
     assert data_quality_report.main(["--json"]) == 0
     data = json.loads(capsys.readouterr().out)
     assert data["summary"]["failed"] == 0
+
+
+# --------------------------------------------------------------------------- #
+# Power BI export (Day 22)
+# --------------------------------------------------------------------------- #
+
+def read_csv(path):
+    import csv
+
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def test_export_writes_every_view_and_the_scores(tmp_path, db, make_customer, make_product, capsys):
+    from datetime import datetime, timezone
+    from decimal import Decimal
+
+    from app.models import Order, OrderItem
+    from scripts import export_bi
+
+    customer = make_customer("C-EXP", company_name="Export Co")
+    product = make_product("P-EXP", cost_price="4.00")
+    for day, total in (("2026-03-01", "40.00"), ("2026-03-11", "60.00")):
+        order = Order(
+            order_number=f"EXP-{day}",
+            customer_id=customer.id,
+            order_status="DELIVERED",
+            order_date=datetime.fromisoformat(f"{day}T10:00:00").replace(tzinfo=timezone.utc),
+            subtotal=Decimal(total),
+            total_amount=Decimal(total),
+        )
+        order.items.append(OrderItem(product_id=product.id, position=1, quantity=2, unit_price=Decimal(total) / 2, line_total=Decimal(total)))
+        db.add(order)
+    db.commit()
+
+    out = tmp_path / "bi"
+    assert export_bi.main(["--out", str(out), "--as-of", "2026-03-31"]) == 0
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["as_of"] == "2026-03-31"
+    files = {f["file"]: f for f in manifest["files"]}
+    assert len(files) == 14 and {"fact_orders.csv", "dim_date.csv", "customer_rfm.csv", "customer_churn.csv"} <= set(files)
+    for name, entry in files.items():
+        assert len(read_csv(out / name)) == entry["rows"], name
+    assert (out / "fact_orders.csv").read_bytes().startswith(b"\xef\xbb\xbf")  # BOM for Excel
+
+    orders = read_csv(out / "fact_orders.csv")
+    assert sorted((o["order_number"], o["total_amount"], o["is_cancelled"], o["order_date_key"]) for o in orders) == [
+        ("EXP-2026-03-01", "40.00", "false", "20260301"),
+        ("EXP-2026-03-11", "60.00", "false", "20260311"),
+    ]
+    lines = read_csv(out / "fact_order_lines.csv")
+    assert sorted(line["estimated_margin"] for line in lines) == ["32.00", "52.00"]
+    rfm = read_csv(out / "customer_rfm.csv")
+    assert [(r["customer_code"], r["frequency"], r["monetary"], r["recency_days"]) for r in rfm] == [("C-EXP", "2", "100.00", "20")]
+    churn = read_csv(out / "customer_churn.csv")
+    assert churn[0]["customer_code"] == "C-EXP" and churn[0]["expected_gap_days"] == "10.0"
+    assert "Exported 14 files" in capsys.readouterr().out
+
+
+def test_export_on_an_empty_database_explains_missing_scores(tmp_path, db, capsys):
+    from scripts import export_bi
+
+    assert export_bi.main(["--out", str(tmp_path)]) == 0
+    manifest = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+    churn = next(f for f in manifest["files"] if f["file"] == "customer_churn.csv")
+    assert churn["rows"] == 0 and churn["note"] == "No customer has ordered yet."
+    assert read_csv(tmp_path / "customer_rfm.csv") == []
+    assert (tmp_path / "customer_rfm.csv").read_text(encoding="utf-8-sig").startswith("customer_id,customer_code,name,")
+    assert "(No customer has ordered yet.)" in capsys.readouterr().out
