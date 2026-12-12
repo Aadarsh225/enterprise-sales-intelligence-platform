@@ -2187,3 +2187,38 @@ Load customers and products from CSV files safely, and check the quality of the 
 ### Status
 
 Day 19 completed.
+
+## Day 20 – Sales Analytics and RFM Customer Segmentation
+
+### Objective
+
+Replace the browser-side analytics with server-computed sales analytics, and segment customers by recency, frequency and spend.
+
+### Work Completed
+
+1. **Analytics service (`app/services/analytics.py`).**
+   - Periods are whole UTC days, defaulting to the last 30 days and limited to five years.
+   - The summary reports orders, order value, average order, ordering customers, units, cancelled orders and payments received, each compared with the previous period of the same length. A change is `null` when the previous value is zero.
+   - The trend groups orders by day, week (from Monday) or month and includes empty buckets as zero.
+   - Breakdowns by order status, product, customer, category ("Uncategorized" for none) and salesperson ("Unassigned" for none).
+2. **RFM service (`app/services/rfm.py`).** Scores every customer with a non-cancelled order 1–5 on recency, frequency and monetary value by quintile, with ties sharing a score, and maps the recency and frequency scores to ten standard segments.
+3. **API.** Nine read-only `GET /analytics/*` endpoints, open to every role. `/analytics/rfm` pages like the other lists and filters by segment; both RFM endpoints take an `as_of` day.
+4. **Frontend.**
+   - The Analytics page was rebuilt on the new endpoints: period presets and custom ranges, KPI cards with the previous-period change, a sales trend chart with a tooltip and a table view, and five breakdown tables.
+   - New Customer segments page with the segment summary and a paged, filterable list of scored customers.
+   - The navigation now highlights only the most specific matching item.
+5. **Docs.** New `docs/analytics.md` with the definitions, endpoints and segment grid; `docs/frontend-integration.md` updated.
+
+### Test Results
+
+- Backend pytest: 1000 passed, 1 skipped. New: `tests/test_analytics.py` (38 tests covering roles, validation, UTC day boundaries, bucketing, breakdowns, quintile scoring and segments).
+- TypeScript, ESLint and `next build`: clean.
+- End-to-end: 15 suites, all passing, including the new `check_analytics.mjs` (53 checks comparing every figure on both pages with the API). `check_ux.mjs` was updated for the new Analytics page.
+
+### Database Notes
+
+- No schema changes. The analytics endpoints only read data.
+
+### Status
+
+Day 20 completed.
