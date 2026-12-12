@@ -94,7 +94,7 @@ export default function Header() {
       {menuOpen && (
         <div className="md:hidden absolute top-[86px] left-0 right-0 z-50 bg-slate-950 text-white shadow-xl p-4">
           <nav className="space-y-2" aria-label="Mobile navigation">
-            {workspaceNavigation.map((item) => {
+            {visibleTo(workspaceNavigation, user?.roles).map((item) => {
               const Icon = item.icon;
               return (
                 <Link

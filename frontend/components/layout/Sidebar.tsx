@@ -39,7 +39,7 @@ export default function Sidebar() {
         <p className="text-xs font-semibold text-slate-500 mb-4 px-3">WORKSPACE</p>
 
         <div className="space-y-2">
-          {workspaceNavigation.map((item) => (
+          {visibleTo(workspaceNavigation, user?.roles).map((item) => (
             <SidebarLink key={item.href} item={item} active={isActive(pathname, item.href)} />
           ))}
         </div>

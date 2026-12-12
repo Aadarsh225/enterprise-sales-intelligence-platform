@@ -4,6 +4,8 @@ import {
   History,
   IdCard,
   ChartNoAxesCombined,
+  FileUp,
+  ShieldCheck,
   CreditCard,
   LayoutDashboard,
   Package,
@@ -21,8 +23,8 @@ export interface NavItem {
   href: string;
   icon: LucideIcon;
   description: string;
-  /** Only shown to users holding this role (a UI hint; the API enforces access). */
-  role?: string;
+  /** Only shown to users holding one of these roles (a UI hint; the API enforces access). */
+  roles?: readonly string[];
 }
 
 export const workspaceNavigation: NavItem[] = [
@@ -38,16 +40,18 @@ export const workspaceNavigation: NavItem[] = [
   { name: "Departments", href: "/departments", icon: Building2, description: "Teams in your organization" },
   { name: "Sales targets", href: "/targets", icon: Goal, description: "Monthly targets and progress" },
   { name: "Analytics", href: "/analytics", icon: ChartNoAxesCombined, description: "Sales analytics" },
+  { name: "Data quality", href: "/data-quality", icon: ShieldCheck, description: "Checks on your business data", roles: ["ADMIN", "MANAGER", "ANALYST"] },
+  { name: "Data import", href: "/data-import", icon: FileUp, description: "Load customers and products from CSV", roles: ["ADMIN", "MANAGER"] },
 ];
 
 export const preferenceNavigation: NavItem[] = [
   { name: "Settings", href: "/settings", icon: Settings, description: "Account and access" },
-  { name: "Audit log", href: "/audit", icon: History, description: "Who changed what, and when", role: "ADMIN" },
+  { name: "Audit log", href: "/audit", icon: History, description: "Who changed what, and when", roles: ["ADMIN"] },
 ];
 
 /** The items this user may see: role-restricted items are hidden from everyone else. */
 export function visibleTo(items: NavItem[], roles: readonly string[] | undefined): NavItem[] {
-  return items.filter((item) => !item.role || (roles ?? []).includes(item.role));
+  return items.filter((item) => !item.roles || item.roles.some((role) => (roles ?? []).includes(role)));
 }
 
 export function isActive(pathname: string, href: string): boolean {
