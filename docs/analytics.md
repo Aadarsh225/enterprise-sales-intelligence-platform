@@ -1,0 +1,82 @@
+# Sales Analytics and Customer Segmentation
+
+Added on Day 20. Every figure is computed by PostgreSQL from the orders and
+payments recorded in NexaSales. Nothing is estimated: a period without orders
+reports zeros.
+
+Code: `backend/app/services/analytics.py`, `backend/app/services/rfm.py`,
+`backend/app/api/analytics.py`. Tests: `backend/tests/test_analytics.py`,
+`e2e/check_analytics.mjs`.
+
+## Definitions
+
+| Term | Meaning |
+|---|---|
+| Period | Whole UTC days from `date_from` to `date_to`, both included. Default: the last 30 days ending today (UTC). At most 1,830 days (five years). |
+| Order day | The UTC day of the order's `order_date`. An order placed at 01:00 in India (UTC+05:30) belongs to the previous UTC day. |
+| Order value | Sum of `total_amount` of non-cancelled orders. It is what customers ordered, not necessarily what they have paid. |
+| Payments received | Sum of completed payments whose `transaction_date` falls in the period. |
+| Previous period | The same number of days immediately before the period. |
+| Change | `(current − previous) ÷ previous × 100`. Reported as `null` when the previous value is zero. |
+
+Cancelled orders are excluded everywhere except the status breakdown, which
+lists every status, and the `cancelled_orders` count.
+
+## Endpoints
+
+All are `GET`, return the usual `{success, message, data}` envelope, and are
+open to ADMIN, MANAGER, SALES and ANALYST. A user without a role gets 403; no
+token gets 401. Invalid parameters get 422.
+
+| Endpoint | Parameters | Returns |
+|---|---|---|
+| `/analytics/summary` | `date_from`, `date_to` | `period`, `previous_period`, `current` and `previous` totals (orders, order_value, average_order_value, customers, units, cancelled_orders, payments_received), `change_percent` per total |
+| `/analytics/trend` | period, `granularity=day\|week\|month` (default `day`) | One point per bucket, `{period_start, orders, order_value}`, empty buckets included. Weeks start on Monday. At most 400 buckets. |
+| `/analytics/status` | period | Every order status with orders, share and order value |
+| `/analytics/top-products` | period, `limit` 1–100 (default 10) | Products ranked by order value (sum of line totals), with units and orders |
+| `/analytics/top-customers` | period, `limit` | Customers ranked by order value, with orders and last order date (UTC) |
+| `/analytics/categories` | period | Order value and units per category; products without one are "Uncategorized" |
+| `/analytics/salespeople` | period | Orders and order value per credited employee; orders without one are "Unassigned" |
+| `/analytics/rfm` | `as_of`, `segment`, `limit`, `offset` | Scored customers, highest spend first. Without `limit` a list; with it `{items, total, limit, offset}` |
+| `/analytics/rfm/segments` | `as_of` | Per segment: customers, share, spend, share of spend, average days since last order, average orders |
+
+## RFM segmentation
+
+Customers with at least one non-cancelled order placed on or before the
+reference day (`as_of`, default today UTC) are scored. Customers who never
+ordered are not scored.
+
+| Measure | Value | Better when |
+|---|---|---|
+| Recency (R) | Days from the last order to `as_of` | Lower |
+| Frequency (F) | Number of orders | Higher |
+| Monetary (M) | Total order value | Higher |
+
+Each measure is scored 1–5 by quintile among the scored customers:
+`score = 1 + floor(5 × customers with a worse value ÷ all scored customers)`.
+Customers with equal values get the same score, so with few customers or many
+ties not every score is used.
+
+The segment comes from the R and F scores:
+
+| R \ F | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| **5** | New customers | Potential loyalists | Potential loyalists | Champions | Champions |
+| **4** | Promising | Potential loyalists | Potential loyalists | Loyal customers | Loyal customers |
+| **3** | About to sleep | About to sleep | Need attention | Loyal customers | Loyal customers |
+| **2** | Hibernating | Hibernating | At risk | At risk | Can't lose |
+| **1** | Hibernating | Hibernating | At risk | At risk | Can't lose |
+
+Scores are relative: a customer's segment can change when other customers
+order, even if that customer does nothing.
+
+## Frontend
+
+- **Analytics** (`/analytics`): period presets (7, 30, 90 days, 12 months) or a
+  custom range; KPI cards with the change from the previous period; a sales
+  trend chart (order value or orders, by day, week or month) with a tooltip and
+  a table view; breakdowns by status, product, customer, category and
+  salesperson. The trend groups by day up to 62 days, by week up to a year and
+  by month beyond, unless the user picks otherwise.
+- **Customer segments** (`/analytics/segments`): the segment summary and a
+  paged list of scored customers, filterable by segment and reference day.
