@@ -15,6 +15,7 @@ import {
   Settings,
   ShoppingCart,
   Users,
+  UsersRound,
   type LucideIcon,
 } from "lucide-react";
 
@@ -40,6 +41,7 @@ export const workspaceNavigation: NavItem[] = [
   { name: "Departments", href: "/departments", icon: Building2, description: "Teams in your organization" },
   { name: "Sales targets", href: "/targets", icon: Goal, description: "Monthly targets and progress" },
   { name: "Analytics", href: "/analytics", icon: ChartNoAxesCombined, description: "Sales analytics" },
+  { name: "Customer segments", href: "/analytics/segments", icon: UsersRound, description: "Recency, frequency and spend scores" },
   { name: "Data quality", href: "/data-quality", icon: ShieldCheck, description: "Checks on your business data", roles: ["ADMIN", "MANAGER", "ANALYST"] },
   { name: "Data import", href: "/data-import", icon: FileUp, description: "Load customers and products from CSV", roles: ["ADMIN", "MANAGER"] },
 ];
@@ -54,8 +56,16 @@ export function visibleTo(items: NavItem[], roles: readonly string[] | undefined
   return items.filter((item) => !item.roles || item.roles.some((role) => (roles ?? []).includes(role)));
 }
 
-export function isActive(pathname: string, href: string): boolean {
+function matches(pathname: string, href: string): boolean {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/** The most specific matching item is active: /analytics/segments highlights "Customer segments", not "Analytics". */
+export function isActive(pathname: string, href: string): boolean {
+  if (!matches(pathname, href)) return false;
+  return ![...workspaceNavigation, ...preferenceNavigation].some(
+    (item) => item.href.length > href.length && matches(pathname, item.href),
+  );
 }
 
 export function currentNavItem(pathname: string): NavItem {
