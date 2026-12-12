@@ -485,6 +485,11 @@ EXPECTED_OPERATIONS = PUBLIC_OPERATIONS | {("get", f"{API}/auth/me")} | {
     ("put", f"{API}/customers/{{customer_id}}/addresses/{{address_id}}"),
     ("delete", f"{API}/customers/{{customer_id}}/addresses/{{address_id}}"),
     ("get", f"{API}/customers/{{customer_id}}/purchase-history"),
+    # CSV imports (Day 19).
+    ("get", f"{API}/imports"),
+    ("get", f"{API}/imports/{{import_id}}"),
+    ("get", f"{API}/imports/templates/{{resource}}"),
+    ("post", f"{API}/imports/{{resource}}"),
 }
 
 
