@@ -12,7 +12,7 @@ import { SESSION_COOKIE } from "@/lib/server/config";
  * arbitrary backend paths. FastAPI still performs all authentication and
  * authorization checks.
  */
-const ALLOWED_RESOURCES = new Set(["health", "customers", "products", "categories", "suppliers", "orders", "payments", "inventory", "departments", "employees", "sales-targets", "audit-logs", "imports", "data-quality", "auth"]);
+const ALLOWED_RESOURCES = new Set(["health", "customers", "products", "categories", "suppliers", "orders", "payments", "inventory", "departments", "employees", "sales-targets", "audit-logs", "imports", "data-quality", "analytics", "auth"]);
 const ALLOWED_AUTH_PATHS = new Set(["me"]);
 const SAFE_SEGMENT = /^[A-Za-z0-9_-]+$/;
 

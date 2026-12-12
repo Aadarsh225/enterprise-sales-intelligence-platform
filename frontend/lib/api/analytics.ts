@@ -1,0 +1,37 @@
+import { api } from "./client";
+import { queryString } from "./query";
+import type {
+  AnalyticsQuery,
+  CategorySales,
+  RfmCustomerPage,
+  RfmQuery,
+  RfmSegments,
+  SalesSummary,
+  SalesTrend,
+  SalespersonSales,
+  StatusBreakdown,
+  TopCustomer,
+  TopProduct,
+  TrendGranularity,
+} from "./types";
+
+type Ranked<K extends string, T> = { period: SalesSummary["period"] } & Record<K, T[]>;
+
+/** Sales analytics computed by the backend from recorded orders and payments. */
+export const analyticsApi = {
+  summary: (query: AnalyticsQuery, signal?: AbortSignal) => api.get<SalesSummary>(`/analytics/summary${queryString(query)}`, signal),
+  trend: (query: AnalyticsQuery & { granularity: TrendGranularity }, signal?: AbortSignal) =>
+    api.get<SalesTrend>(`/analytics/trend${queryString(query)}`, signal),
+  status: (query: AnalyticsQuery, signal?: AbortSignal) => api.get<StatusBreakdown>(`/analytics/status${queryString(query)}`, signal),
+  topProducts: (query: AnalyticsQuery & { limit?: number }, signal?: AbortSignal) =>
+    api.get<Ranked<"products", TopProduct>>(`/analytics/top-products${queryString(query)}`, signal),
+  topCustomers: (query: AnalyticsQuery & { limit?: number }, signal?: AbortSignal) =>
+    api.get<Ranked<"customers", TopCustomer>>(`/analytics/top-customers${queryString(query)}`, signal),
+  categories: (query: AnalyticsQuery, signal?: AbortSignal) =>
+    api.get<Ranked<"categories", CategorySales>>(`/analytics/categories${queryString(query)}`, signal),
+  salespeople: (query: AnalyticsQuery, signal?: AbortSignal) =>
+    api.get<Ranked<"salespeople", SalespersonSales>>(`/analytics/salespeople${queryString(query)}`, signal),
+  /** One page of scored customers, highest spend first. */
+  rfm: (query: RfmQuery, signal?: AbortSignal) => api.get<RfmCustomerPage>(`/analytics/rfm${queryString(query)}`, signal),
+  segments: (query: { as_of?: string }, signal?: AbortSignal) => api.get<RfmSegments>(`/analytics/rfm/segments${queryString(query)}`, signal),
+};

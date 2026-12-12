@@ -464,3 +464,150 @@ export interface QualityReport {
   summary: { checks: number; passed: number; failed: number; errors: number; warnings: number };
   checks: QualityCheck[];
 }
+
+// --------------------------------------------------------------------------- //
+// Sales analytics and RFM segmentation (Day 20). Periods are whole UTC days.
+// --------------------------------------------------------------------------- //
+
+export type TrendGranularity = "day" | "week" | "month";
+
+export interface AnalyticsPeriod {
+  date_from: string;
+  date_to: string;
+  days: number;
+}
+
+export interface AnalyticsQuery {
+  date_from?: string;
+  date_to?: string;
+}
+
+export interface SalesTotals {
+  orders: number;
+  order_value: number;
+  average_order_value: number;
+  customers: number;
+  units: number;
+  cancelled_orders: number;
+  payments_received: number;
+}
+
+export interface SalesSummary {
+  period: AnalyticsPeriod;
+  previous_period: AnalyticsPeriod;
+  current: SalesTotals;
+  previous: SalesTotals;
+  /** null when the previous value was zero. */
+  change_percent: Record<keyof SalesTotals, number | null>;
+}
+
+export interface TrendPoint {
+  period_start: string;
+  orders: number;
+  order_value: number;
+}
+
+export interface SalesTrend {
+  period: AnalyticsPeriod;
+  granularity: TrendGranularity;
+  points: TrendPoint[];
+}
+
+export interface StatusBreakdown {
+  period: AnalyticsPeriod;
+  total_orders: number;
+  statuses: { status: OrderStatus; orders: number; share_percent: number; order_value: number }[];
+}
+
+export interface TopProduct {
+  product_id: UUID;
+  product_code: string;
+  name: string;
+  units: number;
+  order_value: number;
+  orders: number;
+}
+
+export interface TopCustomer {
+  customer_id: UUID;
+  customer_code: string;
+  name: string;
+  orders: number;
+  order_value: number;
+  last_order_date: string | null;
+}
+
+export interface CategorySales {
+  category_id: UUID | null;
+  name: string;
+  units: number;
+  order_value: number;
+  share_percent: number;
+}
+
+export interface SalespersonSales {
+  employee_id: UUID | null;
+  employee_code: string | null;
+  name: string;
+  orders: number;
+  order_value: number;
+  share_percent: number;
+}
+
+export type RfmSegment =
+  | "Champions"
+  | "Loyal customers"
+  | "Potential loyalists"
+  | "New customers"
+  | "Promising"
+  | "Need attention"
+  | "About to sleep"
+  | "At risk"
+  | "Can't lose"
+  | "Hibernating";
+
+export interface RfmCustomer {
+  customer_id: UUID;
+  customer_code: string;
+  name: string;
+  last_order_date: string;
+  recency_days: number;
+  frequency: number;
+  monetary: number;
+  r_score: number;
+  f_score: number;
+  m_score: number;
+  rfm_score: string;
+  segment: RfmSegment;
+}
+
+export interface RfmCustomerPage {
+  items: RfmCustomer[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface RfmSegmentSummary {
+  segment: RfmSegment;
+  description: string;
+  customers: number;
+  share_percent: number;
+  monetary: number;
+  monetary_share_percent: number;
+  average_recency_days: number | null;
+  average_frequency: number | null;
+}
+
+export interface RfmSegments {
+  as_of: string;
+  customers: number;
+  segments: RfmSegmentSummary[];
+}
+
+export interface RfmQuery {
+  as_of?: string;
+  segment?: RfmSegment;
+  limit: number;
+  offset: number;
+}
