@@ -1,0 +1,140 @@
+// NexaSales Power BI measures.
+//
+// Paste each measure into Power BI Desktop (Modeling > New measure), or create
+// them in Tabular Editor. Table names assume the queries were renamed without
+// the "bi " prefix (fact_orders, dim_date, ...); see docs/power-bi.md.
+// Definitions match the NexaSales API: cancelled orders are excluded from
+// sales, payments count when COMPLETED, days are UTC.
+
+// ---------------------------------------------------------------------------
+// Executive sales
+// ---------------------------------------------------------------------------
+
+Order Value =
+CALCULATE ( SUM ( fact_orders[total_amount] ), fact_orders[is_cancelled] = FALSE () )
+
+Orders =
+CALCULATE ( COUNTROWS ( fact_orders ), fact_orders[is_cancelled] = FALSE () )
+
+Average Order Value =
+DIVIDE ( [Order Value], [Orders] )
+
+Cancelled Orders =
+CALCULATE ( COUNTROWS ( fact_orders ), fact_orders[is_cancelled] = TRUE () )
+
+Units Ordered =
+CALCULATE ( SUM ( fact_order_lines[quantity] ), fact_order_lines[is_cancelled] = FALSE () )
+
+Payments Received =
+CALCULATE ( SUM ( fact_payments[amount] ), fact_payments[payment_status] = "COMPLETED" )
+
+Balance Due =
+CALCULATE ( SUM ( fact_orders[balance_due] ), fact_orders[is_cancelled] = FALSE () )
+
+// Estimated with each product's current cost price: the system does not
+// record the cost at the time of sale.
+Estimated Margin =
+CALCULATE ( SUM ( fact_order_lines[estimated_margin] ), fact_order_lines[is_cancelled] = FALSE () )
+
+Estimated Margin % =
+DIVIDE (
+    [Estimated Margin],
+    CALCULATE ( SUM ( fact_order_lines[line_total] ), fact_order_lines[is_cancelled] = FALSE () )
+)
+
+Order Value Previous Month =
+CALCULATE ( [Order Value], DATEADD ( dim_date[date], -1, MONTH ) )
+
+Order Value Change vs Previous Month % =
+DIVIDE ( [Order Value] - [Order Value Previous Month], [Order Value Previous Month] )
+
+Order Value Previous Year =
+CALCULATE ( [Order Value], SAMEPERIODLASTYEAR ( dim_date[date] ) )
+
+Sales Growth % =
+DIVIDE ( [Order Value] - [Order Value Previous Year], [Order Value Previous Year] )
+
+Order Value YTD =
+TOTALYTD ( [Order Value], dim_date[date] )
+
+// ---------------------------------------------------------------------------
+// Customer intelligence
+// ---------------------------------------------------------------------------
+
+Ordering Customers =
+CALCULATE ( DISTINCTCOUNT ( fact_orders[customer_id] ), fact_orders[is_cancelled] = FALSE () )
+
+Customers With Orders =
+COUNTROWS ( FILTER ( customer_summary, customer_summary[orders] > 0 ) )
+
+Average Lifetime Value =
+AVERAGEX ( FILTER ( customer_summary, customer_summary[orders] > 0 ), customer_summary[lifetime_value] )
+
+Repeat Customer Rate =
+DIVIDE (
+    COUNTROWS ( FILTER ( customer_summary, customer_summary[orders] >= 2 ) ),
+    [Customers With Orders]
+)
+
+// Customers whose first order falls in the dates selected on the report.
+New Customers =
+VAR FirstDay = MIN ( dim_date[date] )
+VAR LastDay = MAX ( dim_date[date] )
+RETURN
+    COUNTROWS (
+        FILTER (
+            customer_summary,
+            customer_summary[first_order_day] >= FirstDay
+                && customer_summary[first_order_day] <= LastDay
+        )
+    )
+
+// From customer_churn.csv (python -m scripts.export_bi).
+High Churn Risk Customers =
+CALCULATE ( COUNTROWS ( customer_churn ), customer_churn[risk_level] = "high" )
+
+High Churn Risk Spend =
+CALCULATE ( SUM ( customer_churn[monetary] ), customer_churn[risk_level] = "high" )
+
+// From customer_rfm.csv (python -m scripts.export_bi).
+Champions =
+CALCULATE ( COUNTROWS ( customer_rfm ), customer_rfm[segment] = "Champions" )
+
+// ---------------------------------------------------------------------------
+// Inventory
+// ---------------------------------------------------------------------------
+
+Stock On Hand =
+SUM ( fact_stock[quantity_on_hand] )
+
+Stock Available =
+SUM ( fact_stock[quantity_available] )
+
+Stock Value at Cost =
+SUM ( fact_stock[stock_value_at_cost] )
+
+Low Stock Products =
+CALCULATE ( DISTINCTCOUNT ( fact_stock[product_id] ), fact_stock[stock_status] = "Low stock" )
+
+Out of Stock Products =
+CALCULATE ( DISTINCTCOUNT ( fact_stock[product_id] ), fact_stock[stock_status] = "Out of stock" )
+
+// Ledger quantities are signed: positive in, negative out.
+Units In =
+CALCULATE ( SUM ( fact_inventory_movements[quantity] ), fact_inventory_movements[quantity] > 0 )
+
+Units Out =
+- CALCULATE ( SUM ( fact_inventory_movements[quantity] ), fact_inventory_movements[quantity] < 0 )
+
+// ---------------------------------------------------------------------------
+// Sales targets
+// ---------------------------------------------------------------------------
+
+Target Amount =
+SUM ( fact_sales_targets[target_amount] )
+
+Target Achieved =
+SUM ( fact_sales_targets[achieved_amount] )
+
+Target Achievement % =
+DIVIDE ( [Target Achieved], [Target Amount] )
