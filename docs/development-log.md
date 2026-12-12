@@ -2222,3 +2222,46 @@ Replace the browser-side analytics with server-computed sales analytics, and seg
 ### Status
 
 Day 20 completed.
+
+## Day 21 – Predictive Insights: Forecasting, Churn Risk and Anomalies
+
+### Objective
+
+Add the machine-learning layer from the requirements: sales forecasting, churn prediction and anomaly detection, without inventing figures when the data is too thin.
+
+### Approach
+
+The models are small, transparent statistical methods in plain Python (`app/services/ml/`), so no numerical libraries were added and every number can be traced to the orders behind it. A trained churn classifier was ruled out: it needs labelled history of customers who left, which a new system does not have. Every model reports `available: false` with a reason when the history is too short.
+
+### Work Completed
+
+1. **Sales forecast.**
+   - Damped-trend exponential smoothing (Holt) on complete UTC days, weeks or months. The current, partial period is left out.
+   - Parameters are chosen by grid search. The forecast comes with an 80% prediction interval and a backtest against a naive forecast.
+   - Needs at least 8 periods of history.
+2. **Churn risk.** Each customer's usual gap between order days, blended with the typical gap of repeat customers, gives the chance an active customer would already have ordered again. Levels are low, medium and high, with the expected next order and the days overdue.
+3. **Anomaly detection.** Robust z-scores (median and median absolute deviation, threshold 3.5) flag:
+   - sales days against the 28 days before them;
+   - order totals against the past year's orders.
+4. **API.** Five read-only `GET /insights/*` endpoints, open to every role. A shared `page_list` helper gives computed lists the same paging contract as the other lists.
+5. **Frontend.** A new Insights page:
+   - a forecast chart showing recorded values, the forecast and the 80% range, with a legend, a table view and the backtest stated;
+   - a churn-risk summary and a paged list filterable by level;
+   - unusual days and orders, with orders linking to their details.
+6. **E2E seeding.** `e2e/seed_history.py` writes 140 days of dated orders into the E2E database only (the order API always stamps the current time), so the E2E suite exercises every model.
+7. **Docs.** New `docs/predictive-insights.md`; `docs/frontend-integration.md` and `e2e/README.md` updated.
+
+### Test Results
+
+- Backend pytest: 1018 passed, 1 skipped. New: `tests/test_insights.py` (18 tests). A straight line is forecast exactly, churn risks match hand calculations, seeded spikes and drops are found, and the "not enough history" cases are covered.
+- TypeScript, ESLint and `next build`: clean.
+- End-to-end: 16 suites, all passing, including the new `check_insights.mjs` (35 checks comparing every panel with the API).
+
+### Database Notes
+
+- No schema changes. The insights endpoints only read data.
+- Seeded history exists only in `nexasales_e2e_test`. `nexasales_db` was not touched; it has no orders yet, so every model there reports that more history is needed.
+
+### Status
+
+Day 21 completed.
