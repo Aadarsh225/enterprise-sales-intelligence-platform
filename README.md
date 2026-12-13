@@ -1,125 +1,136 @@
-# NexaSales Enterprise Sales Intelligence Platform
+# NexaSales: Enterprise Sales Intelligence Platform
 
-A production-style full-stack enterprise sales intelligence platform combining web application development, backend engineering, data engineering, analytics, machine learning, cloud infrastructure, security, DevOps, and business intelligence.
+NexaSales is a full-stack sales platform. It covers customers, the product catalogue, inventory, orders, payments, employees and sales targets. On top of that business data it adds analytics, predictive insights (forecasts, churn risk and anomalies) and Power BI reporting.
 
-## Project Goal
+[![CI](https://github.com/Aadarsh225/enterprise-sales-intelligence-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/Aadarsh225/enterprise-sales-intelligence-platform/actions/workflows/ci.yml)
 
-Build an end-to-end enterprise platform that can:
+## Features
 
-- Manage customers
-- Manage products and inventory
-- Process sales orders
-- Track payments
-- Manage employees and sales targets
-- Perform data engineering
-- Analyze business performance
-- Predict customer churn
-- Forecast sales
-- Detect anomalies
-- Provide Power BI dashboards
-- Run securely in the cloud
+| Area | What it does |
+|---|---|
+| **Customers** | Business and individual customers, addresses, and order and payment history |
+| **Catalogue** | Products, categories and suppliers |
+| **Inventory** | Stock per location, and movements linked to orders |
+| **Orders and payments** | Order lifecycle, partial payments, refunds, and balance rules |
+| **Organisation** | Departments, employees, and monthly sales targets with progress |
+| **Analytics** | KPIs, sales trend, status mix, top products and customers, categories, salespeople, and RFM customer segments |
+| **Predictive insights** | Sales forecast with a backtest, churn risk per customer, and unusual days and orders |
+| **Data engineering** | CSV import with validation, data-quality report, and BI export |
+| **Power BI** | A read-only `bi` schema of star-schema views, a connection file, and DAX measures |
+| **Security** | JWT in an HttpOnly cookie, four roles (RBAC), audit log, sign-in throttling, and security headers |
+| **Operations** | Docker Compose, GitHub Actions CI/CD, structured JSON logs, request ids, and an admin System status page |
 
-## Technology Stack
+All figures come from recorded data. The platform ships with no sample or invented business numbers.
 
-- Frontend: React / Next.js
-- Backend: Python / FastAPI
-- Database: PostgreSQL
-- ORM: SQLAlchemy
-- Migrations: Alembic
-- Data Processing: Pandas / NumPy
-- Machine Learning: Python ML ecosystem
-- Business Intelligence: Power BI
-- Cloud: Microsoft Azure
-- Containerization: Docker
-- CI/CD: GitHub Actions
-- Testing: Pytest
-- Monitoring: Azure Application Insights
+## Technology
 
-## Project Structure
+| Layer | Stack |
+|---|---|
+| Web app | Next.js 16, React, TypeScript, Tailwind CSS, Recharts |
+| API | Python 3.13, FastAPI, Pydantic, SQLAlchemy 2, Alembic, Argon2, PyJWT |
+| Database | PostgreSQL 18 |
+| Analytics and ML | SQL aggregations and pure-Python models (Holt forecasting, rhythm-based churn, robust z-score anomalies) |
+| BI | Power BI Desktop over PostgreSQL views |
+| Delivery | Docker, Docker Compose, GitHub Actions, GitHub Container Registry |
+
+## Architecture
 
 ```text
-enterprise-sales-intelligence-platform/
-│
-├── backend/
-├── frontend/
-├── database/
-├── data-engineering/
-├── analytics/
-├── infrastructure/
-├── tests/
-├── docs/
-│   ├── requirements.md
-│   └── architecture.md
-│
-├── .gitignore
-└── README.md
+Browser ──► Next.js web app (port 3000)
+              │  pages + /api gateway (session cookie → Bearer token)
+              ▼
+            FastAPI (port 8000, /api/v1)
+              │  RBAC, validation, audit, metrics
+              ▼
+            PostgreSQL ◄── Power BI (read-only role, bi schema)
 ```
 
-## Development Roadmap
+The browser only talks to the web app. The JWT never reaches page JavaScript.
 
-### Phase 1 — Architecture & Requirements
+## Quick start (Docker)
 
-Define the business requirements, system architecture, users, roles, and technology stack.
+You need Docker Desktop.
 
-### Phase 2 — Database Engineering
+```powershell
+copy .env.example .env      # then set DB_PASSWORD and JWT_SECRET_KEY
+docker compose up --build -d
+```
 
-Design the PostgreSQL schema, relationships, constraints, indexes, and migrations.
+**Create the first administrator.** Register at http://localhost:8000/docs (`POST /api/v1/auth/register`), then run:
 
-### Phase 3 — Backend Foundation
+```powershell
+docker compose exec backend python -m app.cli assign-role --email you@example.com --role ADMIN
+```
 
-Build the FastAPI application and establish the backend architecture.
+Then sign in at http://localhost:3000. The full guide, including backups, is [docs/docker.md](docs/docker.md).
 
-### Phase 4 — Authentication & RBAC
+## Local development
 
-Implement authentication, authorization, JWT tokens, roles, permissions, and security controls.
+You need Python 3.13, Node.js 24 and PostgreSQL.
 
-### Phase 5 — Core Business Modules
+**Backend:**
 
-Build customers, products, orders, payments, inventory, employees, and sales targets.
+```powershell
+cd backend
+python -m venv venv
+.\venv\Scripts\pip install -r requirements.txt
+copy .env.example .env      # set DB_PASSWORD and JWT_SECRET_KEY
+.\venv\Scripts\alembic upgrade head
+.\venv\Scripts\uvicorn app.main:app --reload
+```
 
-### Phase 6 — Business Logic
+**Web app:**
 
-Implement transactions, inventory rules, payment logic, audit logging, and business validations.
+```powershell
+cd frontend
+npm ci
+copy .env.example .env.local
+npm run dev
+```
 
-### Phase 7 — Data Engineering
+**Roles.** New accounts have no role. Grant one with:
 
-Build ingestion, transformation, validation, data-quality checks, and cloud data pipelines.
+```powershell
+python -m app.cli assign-role --email you@example.com --role ADMIN
+```
 
-### Phase 8 — Analytics & Machine Learning
+The roles are ADMIN, MANAGER, SALES and ANALYST. Database details are in [docs/database-setup.md](docs/database-setup.md).
 
-Implement sales analytics, RFM analysis, segmentation, churn prediction, forecasting, and anomaly detection.
+## Testing
 
-### Phase 9 — Frontend & Power BI
+| Suite | Command | Notes |
+|---|---|---|
+| Backend | `cd backend; .\venv\Scripts\python -m pytest -q` | Uses its own `nexasales_test` database, which is dropped and rebuilt on every run |
+| End-to-end | `powershell -File e2e\run_all.ps1` | 18 browser and API suites on an isolated E2E database; see [e2e/README.md](e2e/README.md) |
+| CI | GitHub Actions on every push and pull request | Backend tests, frontend type check, lint and build, dependency audit, and Docker stack smoke test |
 
-Build the user interface and business intelligence dashboards.
+## Project structure
 
-### Phase 10 — Azure Cloud
-
-Deploy the application and data infrastructure to Microsoft Azure.
-
-### Phase 11 — DevOps & Monitoring
-
-Implement Docker, CI/CD, automated testing, deployment pipelines, logging, and monitoring.
-
-### Phase 12 — Testing & Security
-
-Perform unit testing, integration testing, API testing, security testing, documentation, and final production hardening.
-
-## Development Philosophy
-
-This project is intentionally developed incrementally.
-
-Complex infrastructure will not be introduced before the underlying application and data architecture are understood.
-
-The objective is to understand how each component works and how the complete system fits together.
+```text
+backend/          FastAPI app (app/), Alembic migrations, scripts/, tests/
+frontend/         Next.js web app (app/, components/, lib/)
+e2e/              End-to-end suites and helpers
+power-bi/         Power BI connection file, DAX measures, read-only role
+database/sql/     Reference SQL for the schema, by domain
+docs/             Guides (below) and the development log
+.github/          CI, image publishing and Dependabot
+docker-compose.yml, .env.example
+```
 
 ## Documentation
 
-- [Requirements](docs/requirements.md)
-- [Architecture](docs/architecture.md)
+| Topic | Guide |
+|---|---|
+| Requirements and architecture | [requirements.md](docs/requirements.md), [architecture.md](docs/architecture.md) |
+| Database | [database-design.md](docs/database-design.md), [database-setup.md](docs/database-setup.md) |
+| Web app and API integration | [frontend-integration.md](docs/frontend-integration.md) |
+| Data engineering | [data-engineering.md](docs/data-engineering.md) |
+| Analytics and ML | [analytics.md](docs/analytics.md), [predictive-insights.md](docs/predictive-insights.md) |
+| Power BI | [power-bi.md](docs/power-bi.md) |
+| Docker, CI/CD, monitoring | [docker.md](docs/docker.md), [ci-cd.md](docs/ci-cd.md), [monitoring.md](docs/monitoring.md) |
+| Security | [security.md](docs/security.md) |
+| Day-by-day history | [development-log.md](docs/development-log.md) |
 
 ## Status
 
-**Current phase:** Architecture & Requirements
-
-**Current milestone:** Initial project structure and system design
+The application, analytics, BI, containers, CI/CD, monitoring and security hardening are complete and tested. Cloud deployment to Azure is the remaining step.
