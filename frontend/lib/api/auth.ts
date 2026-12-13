@@ -42,5 +42,8 @@ export const authApi = {
   /** Signs in; the access token is stored server-side in an HttpOnly cookie. */
   login: (email: string, password: string) => postAuth("/api/auth/login", { email, password }),
   logout: () => postAuth("/api/auth/logout"),
+  /** Creates an account with no role; an administrator assigns one later. */
+  register: (account: { first_name: string; last_name: string; email: string; password: string }) =>
+    postAuth("/api/auth/register", account),
   me: (signal?: AbortSignal) => api.get<CurrentUser>("/auth/me", signal),
 };

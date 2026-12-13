@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 
 import LoginForm from "./LoginForm";
@@ -35,6 +36,13 @@ export default function LoginPage() {
           <Suspense fallback={<div className="h-64" aria-hidden />}>
             <LoginForm />
           </Suspense>
+
+          <p className="mt-6 text-center text-sm text-slate-500">
+            New to NexaSales?{" "}
+            <Link href="/register" className="font-medium text-blue-600 hover:text-blue-700">
+              Create an account
+            </Link>
+          </p>
         </div>
       </main>
     </div>

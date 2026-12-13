@@ -4,6 +4,8 @@ import { SESSION_COOKIE } from "@/lib/server/config";
 import { isTokenFresh } from "@/lib/server/session";
 
 const LOGIN_PATH = "/login";
+// Pages for signed-out visitors; signed-in users are sent to the dashboard.
+const PUBLIC_PATHS = new Set([LOGIN_PATH, "/register"]);
 
 /**
  * Optimistic route protection (no network calls): pages require a session
@@ -16,7 +18,7 @@ export function proxy(request: NextRequest) {
   const token = request.cookies.get(SESSION_COOKIE)?.value;
   const signedIn = isTokenFresh(token);
 
-  if (pathname === LOGIN_PATH) {
+  if (PUBLIC_PATHS.has(pathname)) {
     return signedIn ? NextResponse.redirect(new URL("/", request.url)) : NextResponse.next();
   }
 
