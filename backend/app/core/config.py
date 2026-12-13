@@ -1,4 +1,6 @@
 
+from typing import Literal
+
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
@@ -14,6 +16,11 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+
+    # Logging. LOG_LEVEL empty means DEBUG when DEBUG is on, else INFO.
+    # LOG_FORMAT: "text" for a terminal, "json" for log collectors.
+    LOG_LEVEL: str = ""
+    LOG_FORMAT: Literal["text", "json"] = "text"
 
     # PostgreSQL connection. Either set the individual DB_* values, or set
     # DATABASE_URL, which takes precedence when present.
