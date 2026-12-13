@@ -58,7 +58,9 @@ Optional environment variables:
 
 The suites create their own records with unique codes, and most delete them afterwards. The dashboard suite leaves its seeded orders in place, so totals accumulate across runs. Use `backend.py --reset` to start clean.
 
-The insights suite first runs `seed_history.py`, which writes 140 days of dated orders for six `E2E-HIST-` customers straight into the E2E database (the order API always stamps the current time, and the forecasting, churn and anomaly models need history). It does nothing when that history already exists.
+The insights suite first runs `seed_history.py`, which writes 140 days of dated orders for six `E2E-HIST-` customers straight into the E2E database (the order API always stamps the current time, and the forecasting, churn and anomaly models need history). When that history already exists, it only shifts it by whole days so the newest order is yesterday again; the seeded pattern stays relative to today.
+
+The security suite (`check_security.mjs`) locks a random, unregistered email to test sign-in throttling. It never locks an E2E account.
 
 ## Cleanup
 
