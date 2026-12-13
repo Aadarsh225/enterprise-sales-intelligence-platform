@@ -83,6 +83,18 @@ registering, assign roles from the server:
 Role changes take effect on the next request; existing tokens do not need to
 be reissued.
 
+Accounts can be created on the web app's **Create account** page (`/register`)
+or with `POST /api/v1/auth/register`; either way they start with no role.
+
+### Reset a forgotten password
+
+```powershell
+.\venv\Scripts\python.exe -m app.cli set-password --email admin@example.com
+```
+
+It asks for the new password twice (8-128 characters) without showing it.
+The password is never printed or logged.
+
 ## 5. Health checks
 
 | Endpoint | Meaning |

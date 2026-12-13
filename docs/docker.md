@@ -41,7 +41,7 @@ which applies the Alembic migrations (`RUN_MIGRATIONS=true`), then the web app.
 
 The database in the container starts empty. Register an account, then grant it a role from inside the backend container:
 
-1. Open http://localhost:8000/docs, use **POST /api/v1/auth/register** (*Try it out*), and register with your name, email and a password of 8 or more characters.
+1. Open http://localhost:3000/register and create an account (or use **POST /api/v1/auth/register** at http://localhost:8000/docs).
 2. Grant the ADMIN role:
 
    ```powershell
@@ -49,6 +49,13 @@ The database in the container starts empty. Register an account, then grant it a
    ```
 
 3. Sign in at http://localhost:3000.
+
+Forgot a password? Reset it from the backend container; it asks for the new
+password twice without showing it:
+
+```powershell
+docker compose exec backend python -m app.cli set-password --email you@example.com
+```
 
 ## Everyday commands
 

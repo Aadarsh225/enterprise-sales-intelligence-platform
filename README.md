@@ -56,7 +56,7 @@ copy .env.example .env      # then set DB_PASSWORD and JWT_SECRET_KEY
 docker compose up --build -d
 ```
 
-**Create the first administrator.** Register at http://localhost:8000/docs (`POST /api/v1/auth/register`), then run:
+**Create the first administrator.** Create an account at http://localhost:3000/register, then run:
 
 ```powershell
 docker compose exec backend python -m app.cli assign-role --email you@example.com --role ADMIN
@@ -94,14 +94,20 @@ npm run dev
 python -m app.cli assign-role --email you@example.com --role ADMIN
 ```
 
-The roles are ADMIN, MANAGER, SALES and ANALYST. Database details are in [docs/database-setup.md](docs/database-setup.md).
+The roles are ADMIN, MANAGER, SALES and ANALYST. To reset a forgotten password:
+
+```powershell
+python -m app.cli set-password --email you@example.com
+```
+
+Database details are in [docs/database-setup.md](docs/database-setup.md).
 
 ## Testing
 
 | Suite | Command | Notes |
 |---|---|---|
 | Backend | `cd backend; .\venv\Scripts\python -m pytest -q` | Uses its own `nexasales_test` database, which is dropped and rebuilt on every run |
-| End-to-end | `powershell -File e2e\run_all.ps1` | 18 browser and API suites on an isolated E2E database; see [e2e/README.md](e2e/README.md) |
+| End-to-end | `powershell -File e2e\run_all.ps1` | 19 browser and API suites on an isolated E2E database; see [e2e/README.md](e2e/README.md) |
 | CI | GitHub Actions on every push and pull request | Backend tests, frontend type check, lint and build, dependency audit, and Docker stack smoke test |
 
 ## Project structure

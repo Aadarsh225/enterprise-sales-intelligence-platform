@@ -14,6 +14,7 @@ This page summarises how NexaSales protects accounts, data and secrets, and what
 | Sign-in throttling | After **5 failed sign-ins for one email within 15 minutes**, further attempts for that email get `429 Too Many Requests` with `Retry-After` until the window passes. See the note below. Implemented in `app/services/login_throttle.py`. |
 | Account enumeration | Unknown emails and wrong passwords get the same 401 message, after the same Argon2 work, so neither the message nor the response time reveals whether an email is registered. |
 | Inactive accounts | Refused at sign-in (403) and on every request. |
+| Password reset | Only from the server: `python -m app.cli set-password --email X` asks for the new password twice without echoing it. There is no reset over the web. |
 
 Notes on sign-in throttling:
 - The count comes from the audit log, so it holds across API workers and restarts.
@@ -25,7 +26,7 @@ Notes on sign-in throttling:
 
 Access is role-based, with four roles: **ADMIN**, **MANAGER**, **SALES** and **ANALYST**. Every endpoint declares the roles it allows (`require_role`), and the API enforces them. The sidebar hides pages a role can't use, but that is only a convenience, not the protection.
 
-- A new account has **no role** and can use nothing until an administrator assigns one:
+- Anyone who can reach the web app can create an account on the **Create account** page (`/register`), but a new account has **no role** and can use nothing until an administrator assigns one:
 
   ```powershell
   python -m app.cli assign-role --email someone@example.com --role ANALYST

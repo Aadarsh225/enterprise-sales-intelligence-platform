@@ -191,13 +191,18 @@ Browser ──(same origin, HttpOnly cookie)──▶ Next.js route handlers ─
   the bearer token from the cookie. FastAPI remains the only authority for
   authentication and authorization.
 - `POST /api/auth/logout` deletes the cookie.
+- `POST /api/auth/register` forwards only `first_name`, `last_name`, `email`
+  and `password` to FastAPI's public `POST /auth/register`. It is same-origin
+  only and starts no session; the new account has no role until an
+  administrator assigns one.
 - Mutating requests to the BFF must come from the same origin (the `Origin`
   header is checked) in addition to the `SameSite=Strict` cookie, which
   protects against cross-site request forgery.
 - Because the browser only talks to the Next.js origin, FastAPI needs no CORS
   configuration.
 - `proxy.ts` redirects requests without a valid-looking, unexpired session
-  cookie to `/login` (an optimistic check). Pages then confirm the session with
+  cookie to `/login` (an optimistic check). `/login` and `/register` are the
+  only public pages, and signed-in users are sent from them to the dashboard. Pages then confirm the session with
   `/auth/me`; a 401 from the backend ends the session.
 
 `NEXT_PUBLIC_API_URL` holds the FastAPI base URL. It is not a secret; the
@@ -207,7 +212,8 @@ Next.js server uses it to reach FastAPI.
 
 | Page | Backend calls | Notes |
 |---|---|---|
-| `/login` | `POST /api/auth/login` | Client validation, generic error for bad credentials, "session expired" and "signed out" notices, safe `next` redirect (relative paths only) |
+| `/login` | `POST /api/auth/login` | Client validation, generic error for bad credentials, "session expired" and "signed out" notices, safe `next` redirect (relative paths only), link to create an account |
+| `/register` | `POST /api/auth/register` | Create account: first and last name, email, password entered twice, checked with the API's rules; duplicate email shown on the field; success message explains that an administrator must assign a role |
 | `/` Dashboard | `GET /orders`, `/customers`, `/products` | See section 3; no invented KPIs |
 | `/customers` | customer CRUD | Search, details dialog, create/edit form with field errors (409 duplicate code mapped to the field), delete confirmation (409 when the customer has orders) |
 | `/products` | product CRUD | Prices kept as decimal strings (at most 2 decimals), 409 duplicate code/SKU and 404 unknown category/supplier mapped to fields |
