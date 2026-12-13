@@ -2304,3 +2304,43 @@ Prepare the data for Power BI: a reporting layer in PostgreSQL, secure read-only
 ### Status
 
 Day 22 completed (repository side). The Power BI Desktop work is manual.
+
+## Day 23 – Docker
+
+### Objective
+
+Run the whole platform (PostgreSQL, the API and the web app) with one command, with no secrets in the images.
+
+### Work Completed
+
+1. **Backend image (`backend/Dockerfile`).** Python 3.13 slim with the pinned requirements. It runs as a non-root user and has a health check on `/api/v1/health`. `RUN_MIGRATIONS=true` applies Alembic migrations before Uvicorn starts.
+2. **Frontend image (`frontend/Dockerfile`).** A multi-stage Node 24 build of the standalone Next.js server. It runs as the non-root `node` user and has a health check.
+3. **Runtime backend address.** The web app now reads a server-only `BACKEND_API_URL` at start-up, ahead of the build-time `NEXT_PUBLIC_API_URL`, so one image can point at any backend. Standalone output is opt-in (`NEXT_OUTPUT=standalone`), so local `next start` and the E2E setup are unchanged.
+4. **Compose stack (`docker-compose.yml`).**
+   - PostgreSQL 18 with a persistent volume.
+   - Start-up ordered by health checks.
+   - Every port bound to `127.0.0.1`; the database is on 5433 to avoid a local PostgreSQL.
+   - Secrets come from an ignored `.env`, documented in the root `.env.example`. Compose refuses to start without them.
+5. **`.dockerignore` files.** Keep `.env` files, virtual environments, `node_modules`, build output and tests out of the images.
+6. **Smoke test (`e2e/check_docker.mjs`).** Runs against a running stack.
+7. **Docs.** New `docs/docker.md`: first start, first administrator, everyday commands (backup included), how the images are built.
+
+### Test Results
+
+All on a throwaway Compose project with generated secrets:
+
+- Both images built; neither contains a `.env` file; both run as non-root users.
+- All three containers became healthy, and the migrations created the 12 `bi` views.
+- `e2e/check_docker.mjs`: 14/14 checks passed. These cover register, the role CLI in the container, sign in through the web app with an HttpOnly, SameSite=Strict cookie, a refused wrong password, a customer created and read back, and the analytics and insights endpoints.
+- Data survived a restart.
+- The database password and JWT secret did not appear in any container log.
+- The documented `pg_dump` backup produced a valid UTF-8 SQL file.
+- The local (non-Docker) frontend still passes type checking, lint and `next build`.
+
+### Database Notes
+
+- No schema changes. The throwaway stacks and their volumes were removed after testing. `nexasales_db` was not touched.
+
+### Status
+
+Day 23 completed.
