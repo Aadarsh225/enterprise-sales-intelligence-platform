@@ -59,7 +59,7 @@ The database in the container starts empty. Register an account, then grant it a
 | Logs | `docker compose logs -f backend` (or `frontend`, `db`) |
 | psql in the database | `docker compose exec db psql -U nexasales -d nexasales_db` |
 | Data-quality report | `docker compose exec backend python -m scripts.data_quality_report` |
-| Back up the database | `docker compose exec db pg_dump -U nexasales -d nexasales_db > backup.sql` |
+| Back up the database | `docker compose exec db pg_dump -U nexasales -d nexasales_db -f /tmp/backup.sql` then `docker compose cp db:/tmp/backup.sql .` (avoids PowerShell 5 re-encoding a `>` redirect as UTF-16) |
 | Smoke test (writes test records) | `node e2e/check_docker.mjs` |
 
 `docker compose down` keeps the data. **`docker compose down -v` deletes the
