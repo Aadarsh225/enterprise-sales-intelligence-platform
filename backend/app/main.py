@@ -15,6 +15,7 @@ from sqlalchemy.exc import (
 from app.core.config import settings
 from app.core.exceptions import NexaSalesException
 from app.core.logging import logger, setup_logging
+from app.core.observability import RequestContextMiddleware
 from app.api.router import api_router
 from app.db.session import check_database_connection, engine
 
@@ -32,7 +33,12 @@ async def lifespan(app: FastAPI):
         # Start anyway so /health keeps answering; database-backed requests
         # return 503 until the database is reachable.
         logger.warning("Database unavailable at startup (%s)", settings.database_url_safe)
-    logger.info("NexaSales API started successfully")
+    logger.info(
+        "NexaSales API started successfully (version %s, environment %s, log format %s)",
+        settings.APP_VERSION,
+        settings.APP_ENV,
+        settings.LOG_FORMAT,
+    )
     yield
     engine.dispose()
     logger.info("NexaSales API shutting down")
@@ -45,6 +51,9 @@ app = FastAPI(
     debug=settings.DEBUG,
     lifespan=lifespan,
 )
+
+# Request id, access log and metrics for every request (app.core.observability).
+app.add_middleware(RequestContextMiddleware)
 
 
 @app.exception_handler(NexaSalesException)
