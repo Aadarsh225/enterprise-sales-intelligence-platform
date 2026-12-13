@@ -39,6 +39,9 @@ services:
       APP_ENV: ${APP_ENV:-production}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+      # One JSON object per log line, for `docker compose logs` and log collectors.
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DB_HOST: db
       DB_PORT: "5432"
       DB_NAME: ${DB_NAME:-nexasales_db}
