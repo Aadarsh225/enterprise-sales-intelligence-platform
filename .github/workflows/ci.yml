@@ -2,6 +2,7 @@
 #
 #   backend   pytest against a throwaway PostgreSQL 18 service
 #   frontend  type check, lint and production build
+#   audit     known vulnerabilities in Python and npm dependencies
 #   docker    build both images, start the compose stack, run the smoke test
 #
 # Secrets: none are stored in the repository or needed from GitHub. The CI
@@ -96,6 +97,27 @@ jobs:
         run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: "1"
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      # pip-audit is installed for this job only; it is not an app dependency.
+      - name: Python packages (pip-audit)
+        run: |
+          python -m pip install --quiet pip-audit
+          pip-audit -r backend/requirements.txt
+      - name: npm packages (npm audit)
+        working-directory: frontend
+        run: npm audit --audit-level=high
 
   docker:
     name: Docker stack smoke test
