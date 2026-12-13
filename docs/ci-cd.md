@@ -7,11 +7,11 @@ NexaSales uses two GitHub Actions workflows in `.github/workflows/`.
 | CI | `ci.yml` | Every push to `main`, every pull request, manual dispatch | Tests the backend, checks and builds the frontend, then runs the Docker stack smoke test |
 | Publish images | `publish.yml` | After a successful CI run for a push to `main` | Builds and pushes both Docker images to GitHub Container Registry |
 
-Neither workflow needs a stored repository secret.
+Neither workflow needs a stored repository secret. Dependabot (`.github/dependabot.yml`) opens weekly update pull requests for pip, npm, GitHub Actions and the Docker base images; each one runs CI.
 
 ## CI (`ci.yml`)
 
-Three jobs:
+Four jobs:
 
 1. **Backend tests**
    - Starts a throwaway PostgreSQL 18 service container.
@@ -26,7 +26,11 @@ Three jobs:
    - `npm run build`.
 
    `next typegen` is needed because `next-env.d.ts` and `.next/types` are generated files and are gitignored. A fresh checkout doesn't have them, so `tsc` fails without this step.
-3. **Docker stack smoke test** (runs only if both jobs above pass)
+3. **Dependency audit**
+   - `pip-audit -r backend/requirements.txt` (pip-audit is installed for this job only).
+   - `npm audit --audit-level=high` on the frontend lockfile.
+   - Fails on a known vulnerability.
+4. **Docker stack smoke test** (runs only if the backend and frontend jobs pass)
    - Writes a throwaway `.env` with random, masked secrets.
    - Runs `docker compose up --build --wait`.
    - Runs `node e2e/check_docker.mjs`.
