@@ -16,6 +16,7 @@ from app.core.config import settings
 from app.core.exceptions import NexaSalesException
 from app.core.logging import logger, setup_logging
 from app.core.observability import RequestContextMiddleware
+from app.core.security_headers import SecurityHeadersMiddleware
 from app.api.router import api_router
 from app.db.session import check_database_connection, engine
 
@@ -54,6 +55,8 @@ app = FastAPI(
 
 # Request id, access log and metrics for every request (app.core.observability).
 app.add_middleware(RequestContextMiddleware)
+# Security headers on every response (app.core.security_headers).
+app.add_middleware(SecurityHeadersMiddleware)
 
 
 @app.exception_handler(NexaSalesException)

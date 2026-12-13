@@ -1,9 +1,12 @@
 
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
+
+
+MIN_JWT_SECRET_LENGTH = 32
 
 
 class Settings(BaseSettings):
@@ -21,6 +24,11 @@ class Settings(BaseSettings):
     # LOG_FORMAT: "text" for a terminal, "json" for log collectors.
     LOG_LEVEL: str = ""
     LOG_FORMAT: Literal["text", "json"] = "text"
+
+    # Sign-in brute-force protection: this many failures for one email within
+    # the window lock that email for the rest of the window. 0 disables it.
+    LOGIN_MAX_FAILURES: int = 5
+    LOGIN_LOCKOUT_MINUTES: int = 15
 
     # PostgreSQL connection. Either set the individual DB_* values, or set
     # DATABASE_URL, which takes precedence when present.
@@ -45,6 +53,20 @@ class Settings(BaseSettings):
         case_sensitive=True,
         extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def _check_production_safety(self):
+        """Refuse to start in production with settings that are unsafe there."""
+        if self.APP_ENV.lower() != "production":
+            return self
+        secret = self.JWT_SECRET_KEY
+        if len(secret) < MIN_JWT_SECRET_LENGTH or secret.startswith("replace_with"):
+            raise ValueError(
+                f"JWT_SECRET_KEY must be a random value of at least {MIN_JWT_SECRET_LENGTH} characters in production"
+            )
+        if self.DEBUG:
+            raise ValueError("DEBUG must be False in production: it returns tracebacks to API clients")
+        return self
 
     @property
     def database_url(self) -> URL:

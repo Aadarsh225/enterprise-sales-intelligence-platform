@@ -16,6 +16,7 @@ from app.db.session import get_db
 from app.models.identity import User
 from app.schemas.common import APIResponse
 from app.schemas.user import UserLogin, UserRegister
+from app.services import login_throttle
 from app.services.audit import (
     ACTION_LOGIN,
     ACTION_LOGIN_FAILED,
@@ -24,6 +25,17 @@ from app.services.audit import (
 )
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+_dummy_hash: str | None = None
+
+
+def _verify_against_dummy(password: str) -> None:
+    """Spend the same Argon2 work as a real check, so the response time does
+    not reveal whether an email is registered."""
+    global _dummy_hash
+    if _dummy_hash is None:
+        _dummy_hash = hash_password("not-a-real-password-for-timing-only")
+    verify_password(password, _dummy_hash)
 
 
 def serialize_user(user: User) -> dict:
@@ -100,7 +112,18 @@ def login_user(user: UserLogin, request: Request, db: Session = Depends(get_db))
     existing_user = db.scalar(select(User).where(User.email == email))
     set_audit_context(db, existing_user.id if existing_user else None, request)
 
+    throttle = login_throttle.check(db, email, existing_user.id if existing_user else None)
+    if throttle.locked:
+        _login_failed(db, existing_user.id if existing_user else None, email, login_throttle.THROTTLED_REASON)
+        minutes = -(-throttle.retry_after_seconds // 60)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many failed sign-in attempts. Try again in {minutes} minute{'s' if minutes != 1 else ''}.",
+            headers={"Retry-After": str(throttle.retry_after_seconds)},
+        )
+
     if not existing_user:
+        _verify_against_dummy(user.password)
         _login_failed(db, None, email, "unknown email")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
