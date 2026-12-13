@@ -1,20 +1,26 @@
-"""Administrative commands for managing user roles.
+"""Administrative commands for managing user roles and passwords.
 
-Roles can only be granted by someone with access to the server and database,
-never through the public API. Run from the backend directory:
+Roles can only be granted, and passwords reset, by someone with access to the
+server and database, never through the public API. Run from the backend directory:
 
     .\\venv\\Scripts\\python.exe -m app.cli assign-role --email admin@example.com --role ADMIN
     .\\venv\\Scripts\\python.exe -m app.cli revoke-role --email admin@example.com --role ADMIN
     .\\venv\\Scripts\\python.exe -m app.cli show-roles --email admin@example.com
     .\\venv\\Scripts\\python.exe -m app.cli list-roles
+    .\\venv\\Scripts\\python.exe -m app.cli set-password --email admin@example.com
+
+set-password asks for the new password twice without showing it; the password
+is never printed or logged.
 """
 import argparse
+import getpass
 import sys
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.permissions import get_user_role_names
+from app.core.security import hash_password
 from app.db.session import SessionLocal
 from app.models.identity import Role, User, UserRole
 
@@ -60,6 +66,29 @@ def show_roles(db: Session, email: str) -> str:
     return f"{email}: {', '.join(roles) if roles else 'no roles'}"
 
 
+PASSWORD_MIN_LENGTH = 8
+PASSWORD_MAX_LENGTH = 128  # the same limits as registration (app/schemas/user.py)
+
+
+def set_password(db: Session, email: str, password: str) -> str:
+    if not PASSWORD_MIN_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH:
+        raise SystemExit(
+            f"The password must be {PASSWORD_MIN_LENGTH}-{PASSWORD_MAX_LENGTH} characters long. Nothing was changed."
+        )
+    user = _get_user(db, email)
+    user.password_hash = hash_password(password)
+    db.commit()
+    note = "" if user.is_active else " The account is inactive, so it still cannot sign in."
+    return f"Password updated for {email}.{note}"
+
+
+def prompt_new_password() -> str:
+    password = getpass.getpass("New password: ")
+    if password != getpass.getpass("Repeat the new password: "):
+        raise SystemExit("The passwords do not match. Nothing was changed.")
+    return password
+
+
 def list_roles(db: Session) -> str:
     return "\n".join(
         f"{role.name}: {role.description}"
@@ -76,6 +105,7 @@ def main(argv: list[str] | None = None) -> int:
         sub.add_argument("--role", required=True)
     commands.add_parser("show-roles").add_argument("--email", required=True)
     commands.add_parser("list-roles")
+    commands.add_parser("set-password").add_argument("--email", required=True)
     args = parser.parse_args(argv)
 
     with SessionLocal() as db:
@@ -83,6 +113,10 @@ def main(argv: list[str] | None = None) -> int:
             print(assign_role(db, args.email, args.role))
         elif args.command == "revoke-role":
             print(revoke_role(db, args.email, args.role))
+        elif args.command == "set-password":
+            # Ask before touching the database, so a typo costs nothing.
+            _get_user(db, args.email)
+            print(set_password(db, args.email, prompt_new_password()))
         elif args.command == "show-roles":
             print(show_roles(db, args.email))
         else:
