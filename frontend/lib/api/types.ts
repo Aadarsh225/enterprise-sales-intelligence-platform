@@ -718,3 +718,32 @@ export interface UnusualOrders {
   scored_orders: number;
   orders: UnusualOrder[];
 }
+
+// Monitoring (Day 25). Numbers describe the API worker that answered, since it started.
+export interface RouteMetrics {
+  method: string;
+  route: string;
+  count: number;
+  client_errors: number;
+  server_errors: number;
+  avg_ms: number;
+  max_ms: number;
+}
+
+export interface MonitoringMetrics {
+  service: { name: string; version: string; environment: string; python: string };
+  database: {
+    status: "connected" | "unavailable";
+    pool: { class: string; size?: number; checkedin?: number; checkedout?: number; overflow?: number };
+  };
+  requests: {
+    pid: number;
+    started_at: string;
+    uptime_seconds: number;
+    requests_total: number;
+    client_errors_total: number;
+    server_errors_total: number;
+    status_counts: Record<string, number>;
+    routes: RouteMetrics[];
+  };
+}

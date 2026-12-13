@@ -1,6 +1,7 @@
 import {
   Building2,
   Goal,
+  Activity,
   History,
   IdCard,
   ChartNoAxesCombined,
@@ -51,6 +52,7 @@ export const workspaceNavigation: NavItem[] = [
 export const preferenceNavigation: NavItem[] = [
   { name: "Settings", href: "/settings", icon: Settings, description: "Account and access" },
   { name: "Audit log", href: "/audit", icon: History, description: "Who changed what, and when", roles: ["ADMIN"] },
+  { name: "System status", href: "/system", icon: Activity, description: "API health and request metrics", roles: ["ADMIN"] },
 ];
 
 /** The items this user may see: role-restricted items are hidden from everyone else. */
