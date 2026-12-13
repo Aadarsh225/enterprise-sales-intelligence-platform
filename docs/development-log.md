@@ -2344,3 +2344,76 @@ All on a throwaway Compose project with generated secrets:
 ### Status
 
 Day 23 completed.
+
+## Day 24 – CI/CD with GitHub Actions
+
+### Objective
+
+Test every change automatically, and publish Docker images only for commits that passed.
+
+### Work Completed
+
+1. **CI workflow (`.github/workflows/ci.yml`).** Runs on every push to `main`, every pull request, and on demand. It has three jobs:
+   - **Backend tests.** The full pytest suite against a throwaway PostgreSQL 18 service. The JWT secret is generated per run and masked.
+   - **Frontend checks.** Type check, lint and production build.
+   - **Docker stack smoke test.** Runs only when the first two jobs pass. It builds both images, starts the Compose stack with random masked secrets, runs `e2e/check_docker.mjs`, and always removes the stack.
+2. **Fix for clean checkouts.** The first run failed its type check: `next-env.d.ts` and `.next/types` are generated and gitignored, so a fresh clone has no `LayoutProps` type. The frontend job now runs `npx next typegen` first. Verified in a fresh local clone: `tsc` fails before typegen and passes after.
+3. **Publish workflow (`.github/workflows/publish.yml`).** When CI succeeds for a push to `main`, it builds the exact tested commit. It pushes `nexasales-backend` and `nexasales-frontend` to GitHub Container Registry, tagged `sha-<commit>` and `latest`, using the run's own `GITHUB_TOKEN`.
+4. **Docs.** New `docs/ci-cd.md`.
+
+### Test Results
+
+- The workflow files parse as valid YAML.
+- CI for commit `43eab9a`: Backend tests, Frontend checks and the Docker stack smoke test all passed on GitHub.
+
+### Database Notes
+
+- No schema changes. CI uses disposable databases only; no repository secrets are needed.
+
+### Status
+
+Day 24 completed.
+
+## Day 25 – Logging and Monitoring
+
+### Objective
+
+Make the running platform observable without exposing personal data or secrets in logs.
+
+### Work Completed
+
+1. **Structured logging.**
+   - `LOG_FORMAT=text|json` and `LOG_LEVEL`.
+   - JSON output is one object per line and copies only a fixed list of fields.
+   - Uvicorn's logs share the same handler. Docker Compose defaults to JSON.
+2. **Request ids.** Every response has an `X-Request-ID` header, and every log line written during the request carries it. A safe incoming id is kept; anything else is replaced with a new one.
+3. **Access log.**
+   - One line per request: method, path, route template, status, duration and client IP.
+   - Never logged: query strings, headers, bodies and exception messages.
+   - Health probes are logged at DEBUG.
+4. **Metrics.**
+   - In-memory counts and timings per route template.
+   - `GET /api/v1/monitoring/metrics` (ADMIN only) adds service info, database status and connection-pool usage.
+5. **System status page (`/system`, admins only).** Shows health, uptime, request and error totals, the database pool and the busiest endpoints. Other roles don't see the link and get "Access restricted".
+6. **E2E.**
+   - New `e2e/check_system.mjs`.
+   - `seed_history.py` now re-anchors the seeded order history to yesterday. Its dates had aged since Day 21, which broke the insights checks.
+7. **Docs.** New `docs/monitoring.md`, including Azure Log Analytics usage.
+
+### Test Results
+
+- Backend: 1068 passed, 1 skipped. This includes 35 new observability tests: request ids, access logs, no query strings or tokens in logs, metrics, log formats and access control.
+- E2E: all 17 suites passed. The new system suite passed 29/29.
+- A real Uvicorn run with `LOG_FORMAT=json` was checked:
+  - one JSON object per line;
+  - the database password masked;
+  - the query string absent from the log.
+- Frontend type check and lint are clean.
+
+### Database Notes
+
+- No schema changes. `nexasales_db` was only read: the start-up connection check during the manual Uvicorn run, and health checks.
+
+### Status
+
+Day 25 completed.
