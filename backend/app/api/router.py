@@ -20,6 +20,7 @@ from app.api.imports import router as imports_router
 from app.api.data_quality import router as data_quality_router
 from app.api.analytics import router as analytics_router
 from app.api.insights import router as insights_router
+from app.api.monitoring import router as monitoring_router
 
 api_router = APIRouter()
 
@@ -41,4 +42,5 @@ api_router.include_router(imports_router)
 api_router.include_router(data_quality_router)
 api_router.include_router(analytics_router)
 api_router.include_router(insights_router)
+api_router.include_router(monitoring_router)
 api_router.include_router(auth_router)

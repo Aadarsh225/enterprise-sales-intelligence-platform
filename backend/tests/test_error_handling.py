@@ -507,6 +507,8 @@ EXPECTED_OPERATIONS = PUBLIC_OPERATIONS | {("get", f"{API}/auth/me")} | {
     ("get", f"{API}/insights/churn/summary"),
     ("get", f"{API}/insights/anomalies/days"),
     ("get", f"{API}/insights/anomalies/orders"),
+    # Monitoring (Day 25).
+    ("get", f"{API}/monitoring/metrics"),
 }
 
 
