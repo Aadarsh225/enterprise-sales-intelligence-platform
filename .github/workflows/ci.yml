@@ -84,6 +84,10 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+      # next-env.d.ts and .next/types are generated (and gitignored), so a
+      # fresh checkout must generate them before tsc can resolve LayoutProps etc.
+      - name: Generate Next.js types
+        run: npx next typegen
       - name: Type check
         run: npx tsc --noEmit
       - name: Lint
