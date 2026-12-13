@@ -2417,3 +2417,46 @@ Make the running platform observable without exposing personal data or secrets i
 ### Status
 
 Day 25 completed.
+
+## Day 27 – Security Hardening and Final Documentation
+
+### Objective
+
+Close the remaining security gaps and bring the documentation up to date with the finished platform.
+
+### Work Completed
+
+1. **Sign-in throttling.**
+   - Five failed sign-ins for one email within 15 minutes lock that email: `429` with `Retry-After`.
+   - The count comes from the existing `LOGIN_FAILED` audit records, so it holds across workers and restarts.
+   - A successful sign-in resets it. Refused attempts are audited but not counted.
+   - Configurable with `LOGIN_MAX_FAILURES` and `LOGIN_LOCKOUT_MINUTES`.
+2. **No account enumeration by timing.** Unknown emails now run the same Argon2 check as wrong passwords.
+3. **Production safety checks.** With `APP_ENV=production`, the API refuses to start if:
+   - `JWT_SECRET_KEY` is shorter than 32 characters or is the example placeholder; or
+   - `DEBUG` is on.
+4. **Security headers.**
+   - API: `nosniff`, `DENY` framing, `no-referrer`, a permissions policy, and `Cache-Control: no-store` on all API data.
+   - Web app: the same headers plus a CSP that blocks framing, plugins, `<base>` and cross-site form posts, plus HSTS. No `X-Powered-By`, and no Uvicorn `server` header in the image.
+5. **Dependency security.**
+   - New CI job: `pip-audit` and `npm audit --audit-level=high`. Both are currently clean.
+   - `.github/dependabot.yml`: weekly updates for pip, npm, GitHub Actions and Docker base images.
+6. **E2E.** New `e2e/check_security.mjs`: headers on pages, the gateway and the API, and the throttle message in the real login form. It uses a random unregistered email, so no E2E account is locked.
+7. **Docs.**
+   - New `docs/security.md`, with a production checklist.
+   - Root `README.md` rewritten: features, stack, architecture, Docker and local quick start, testing, structure, and a documentation index.
+   - `ci-cd.md`, `e2e/README.md` and `backend/.env.example` updated.
+
+### Test Results
+
+- Backend: 1089 passed, 1 skipped (21 new hardening tests).
+- E2E: all 18 suites passed. The new security suite passed 19/19.
+- `pip-audit` and `npm audit` found no known vulnerabilities.
+
+### Database Notes
+
+- No schema changes. The throttle reads the existing audit log. `nexasales_db` was not touched.
+
+### Status
+
+Day 27 completed. Day 26 (Azure deployment) waits for access to an Azure subscription.
