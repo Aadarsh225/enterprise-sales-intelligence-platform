@@ -2460,3 +2460,54 @@ Close the remaining security gaps and bring the documentation up to date with th
 ### Status
 
 Day 27 completed. Day 26 (Azure deployment) waits for access to an Azure subscription.
+
+## Day 28 – Account Access
+
+### Objective
+
+Let people create accounts and let an administrator reset a forgotten password. Until now the web app only had a sign-in page, so a forgotten password locked the owner out.
+
+### Work Completed
+
+1. **`set-password` command.** `python -m app.cli set-password --email X`:
+   - asks for the new password twice without showing it;
+   - enforces the registration rule of 8–128 characters;
+   - stores an Argon2 hash;
+   - never prints or logs the password;
+   - rejects unknown emails before prompting.
+
+   It works the same inside Docker (`docker compose exec backend ...`).
+2. **Create account page (`/register`).**
+   - Fields: first and last name, email, and password entered twice. They are checked with the API's rules before sending.
+   - A duplicate email is shown on the field. After success, the page says an administrator must assign a role.
+   - The login page links to it. `/register` is public, and signed-in users are sent to the dashboard.
+3. **Registration route (`/api/auth/register`).**
+   - Accepts same-origin requests only.
+   - Forwards only the four known fields and starts no session.
+   - The existing API rule is unchanged: new accounts have **no role**, so they see the "no role assigned" notice and no business data until an administrator runs `assign-role`.
+4. **E2E.** New `e2e/check_register.mjs`.
+5. **Docs.** `README.md`, `database-setup.md`, `docker.md`, `frontend-integration.md` and `security.md`.
+
+### Test Results
+
+- Backend: 7 new CLI tests and the permission suite passed (246 tests). The CLI tests cover:
+  - a reset followed by a real sign-in;
+  - mismatched passwords;
+  - length limits;
+  - an unknown email;
+  - an inactive account.
+- E2E: all 19 suites passed. The new create-account suite passed 20/20. It covers:
+  - validation;
+  - account creation, recorded in the audit log without the password;
+  - duplicate emails;
+  - signing in without a role and being refused business data;
+  - cross-site requests rejected.
+- Frontend type check, lint and production build are clean.
+
+### Database Notes
+
+- No schema changes. Test accounts were created only in the test and E2E databases. `nexasales_db` was not touched. To reset your own password, run the `set-password` command yourself.
+
+### Status
+
+Day 28 completed. Azure deployment (Day 26) is postponed until the subscription has credit again.
