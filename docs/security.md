@@ -8,13 +8,27 @@ This page summarises how NexaSales protects accounts, data and secrets, and what
 |---|---|
 | Password storage | Hashed with Argon2 (`pwdlib`). Plain-text passwords are never stored, logged or audited. |
 | Password rules | 8–128 characters; names at least 2 characters (`app/schemas/user.py`). |
-| Tokens | JWT signed with HS256, valid for `ACCESS_TOKEN_EXPIRE_MINUTES` (default 30). |
-| Session in the browser | The token is stored in an **HttpOnly, SameSite=Strict** cookie set by the Next.js server, and is `Secure` over HTTPS. JavaScript in the page can't read it, and the token is never in a response body (`app/api/auth/login/route.ts`). |
+| Tokens | Access tokens are JWTs signed with HS256, valid for `ACCESS_TOKEN_EXPIRE_MINUTES` (default 30). |
+| Sessions (refresh tokens) | Signing in also returns a random 256-bit refresh token, exchanged at `POST /auth/refresh` for a new access token. See the notes below. Implemented in `app/services/refresh_tokens.py`. |
+| Session in the browser | Both tokens are kept in **HttpOnly, SameSite=Strict** cookies set by the Next.js server, and are `Secure` over HTTPS. JavaScript in the page can't read them, and neither token is ever in a response body to the browser (`app/api/auth/login/route.ts`). The proxy and gateway refresh an expiring access token before continuing (`lib/server/refresh.ts`). |
 | Cross-site requests | State-changing requests through the web app's gateway must come from the same origin (`lib/server/backend.ts`). |
 | Sign-in throttling | After **5 failed sign-ins for one email within 15 minutes**, further attempts for that email get `429 Too Many Requests` with `Retry-After` until the window passes. See the note below. Implemented in `app/services/login_throttle.py`. |
 | Account enumeration | Unknown emails and wrong passwords get the same 401 message, after the same Argon2 work, so neither the message nor the response time reveals whether an email is registered. |
 | Inactive accounts | Refused at sign-in (403) and on every request. |
 | Password reset | Only from the server: `python -m app.cli set-password --email X` asks for the new password twice without echoing it. There is no reset over the web. |
+
+Notes on sessions:
+- Only a SHA-256 hash of each refresh token is stored (`refresh_tokens` table).
+- A session lasts at most `REFRESH_TOKEN_EXPIRE_DAYS` (default 7) from sign-in, and refreshing never extends it.
+- Every refresh replaces the refresh token. If a replaced token is presented again more than `REFRESH_TOKEN_REUSE_GRACE_SECONDS` (default 30) later, the token was probably copied:
+  - the whole session is revoked;
+  - the event is audited as `REFRESH_TOKEN_REUSED`.
+- Inside the grace period, a second request with the same token gets a new access token only. This covers two browser requests refreshing at once.
+- Sessions end when:
+  - the user signs out (that session only);
+  - the account is deactivated (all of its sessions);
+  - the password is reset with `set-password` (all of its sessions).
+- An access token already issued stays valid until it expires (at most 30 minutes). A deactivated account is still refused on every request, because each request checks the account.
 
 Notes on sign-in throttling:
 - The count comes from the audit log, so it holds across API workers and restarts.

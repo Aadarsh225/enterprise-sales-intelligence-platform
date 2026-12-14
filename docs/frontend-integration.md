@@ -47,9 +47,10 @@ All identifiers are UUID strings.
 
 | Method and path | Roles | Body / result |
 |---|---|---|
-| `POST /auth/login` | public | `{email, password}` → `{access_token, token_type, user}` |
+| `POST /auth/login` | public | `{email, password}` → `{access_token, token_type, user}`, plus `refresh_token` and `refresh_expires_at` (added Day 30) |
+| `POST /auth/refresh` | public | `{refresh_token}` → `{access_token, token_type, refresh_token, refresh_expires_at}`. The old refresh token stops working. `refresh_token` is `null` if a parallel request already exchanged the same token: keep the one it returned. 401 if the token is unknown, expired, revoked or reused; 403 if the account is inactive (added Day 30) |
 | `POST /auth/register` | public | `{first_name, last_name, email, password}` (grants no role) |
-| `POST /auth/logout` | any authenticated user | records a `LOGOUT` audit event. Tokens are stateless and stay valid until they expire; the web app also deletes its cookie (added Day 29) |
+| `POST /auth/logout` | any authenticated user | records a `LOGOUT` audit event (added Day 29). With an optional body `{refresh_token}`, it also ends that session (Day 30). Access tokens are stateless and stay valid until they expire |
 | `GET /auth/me` | any authenticated user | token claims `sub`, `email`, `exp`, plus `first_name`, `last_name`, active `roles` and the `permissions` granted through them (profile fields added on Day 12, additively) |
 | `GET /health`, `GET /health/database` | public | service and database status |
 | `GET /customers`, `GET /customers/{id}` | all four roles | customer(s). Since Day 18: `?search=` (code, company, contact name, email), `?customer_type=`, `?is_active=`, `?sort=oldest\|newest`, and paging (see below) |
@@ -191,13 +192,22 @@ Browser ──(same origin, HttpOnly cookie)──▶ Next.js route handlers ─
 
 - `POST /api/auth/login` calls FastAPI's login and stores the JWT in an
   `HttpOnly`, `SameSite=Strict` cookie (`Secure` in production) that expires
-  with the token. The token is never returned to the browser.
+  with the token. The refresh token goes in a second cookie of the same kind,
+  `nexasales_refresh`, which lasts until the session ends. Neither token is
+  returned to the browser.
+- When the access token has expired or has under a minute left, `proxy.ts`
+  (page loads) and the gateway (API calls) exchange the refresh token at
+  `POST /auth/refresh` and store the new tokens. The gateway also retries a
+  401 once after a refresh. The refresh token is only sent to `/auth/refresh`
+  and `/auth/logout`. If the session can't be continued, both cookies are
+  deleted and the user is sent to sign in.
 - `/api/backend/...` forwards requests to FastAPI under `/api/v1/...`, adding
   the bearer token from the cookie. FastAPI remains the only authority for
   authentication and authorization.
 - `POST /api/auth/logout` calls FastAPI's `POST /auth/logout` with the
-  session token, so the sign-out is audited, then deletes the cookie. The
-  backend call is best effort: the cookie is deleted even if it fails.
+  session token and the refresh token, so the sign-out is audited and the
+  session revoked, then deletes both cookies. The backend call is best
+  effort: the cookies are deleted even if it fails.
 - `POST /api/auth/register` forwards only `first_name`, `last_name`, `email`
   and `password` to FastAPI's public `POST /auth/register`. It is same-origin
   only and starts no session; the new account has no role until an

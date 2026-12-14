@@ -48,12 +48,16 @@ CREATE DATABASE nexasales_db;
 .\venv\Scripts\python.exe -m alembic upgrade head
 ```
 
-This applies two migrations:
+The first two migrations build the base:
 
 | Revision | Purpose |
 |---|---|
 | `b396d1f2782c` | Initial schema: 19 tables, constraints, indexes and `order_number_seq` |
 | `ad67d5edd364` | Seeds the 4 roles, 12 permissions and their grants |
+
+Later migrations add features. For example, `8e4a6c2d1f57` (Day 30) adds the
+`refresh_tokens` table for sign-in sessions. Run the command again after
+every update. Until it has run, signing in fails because the table is missing.
 
 Useful commands:
 
