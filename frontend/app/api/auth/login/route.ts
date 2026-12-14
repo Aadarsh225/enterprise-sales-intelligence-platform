@@ -1,11 +1,16 @@
 import { NextResponse } from "next/server";
 
 import { callBackend, isSameOrigin } from "@/lib/server/backend";
-import { SESSION_COOKIE } from "@/lib/server/config";
-import { sessionCookieOptions } from "@/lib/server/session";
+import { storeSession } from "@/lib/server/refresh";
 
 interface LoginSuccess {
-  data: { access_token: string; token_type: string; user: unknown };
+  data: {
+    access_token: string;
+    token_type: string;
+    user: unknown;
+    refresh_token?: string;
+    refresh_expires_at?: string;
+  };
 }
 
 function isLoginSuccess(body: unknown): body is LoginSuccess {
@@ -19,8 +24,8 @@ function isLoginSuccess(body: unknown): body is LoginSuccess {
 }
 
 /**
- * Log in through FastAPI and keep the access token in an HttpOnly cookie.
- * The token is never included in the response body.
+ * Log in through FastAPI and keep the access and refresh tokens in HttpOnly
+ * cookies. Neither token is included in the response body.
  */
 export async function POST(request: Request): Promise<NextResponse> {
   if (!isSameOrigin(request)) {
@@ -49,11 +54,15 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
   }
 
-  const { access_token: token, user } = result.body.data;
+  const { access_token, refresh_token, refresh_expires_at, user } = result.body.data;
   const response = NextResponse.json(
     { success: true, message: "Login successful", data: { user } },
     { headers: { "Cache-Control": "no-store" } },
   );
-  response.cookies.set(SESSION_COOKIE, token, sessionCookieOptions(token, request));
+  storeSession(response, request, {
+    accessToken: access_token,
+    refreshToken: typeof refresh_token === "string" && typeof refresh_expires_at === "string" ? refresh_token : null,
+    refreshExpiresAt: refresh_expires_at ?? "",
+  });
   return response;
 }

@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { SESSION_COOKIE } from "@/lib/server/config";
+import { REFRESH_COOKIE, REFRESH_MARGIN_SECONDS, SESSION_COOKIE } from "@/lib/server/config";
+import { clearSession, refreshSession, storeSession, type RefreshedSession } from "@/lib/server/refresh";
 import { isTokenFresh } from "@/lib/server/session";
 
 const LOGIN_PATH = "/login";
@@ -8,30 +9,45 @@ const LOGIN_PATH = "/login";
 const PUBLIC_PATHS = new Set([LOGIN_PATH, "/register"]);
 
 /**
- * Optimistic route protection (no network calls): pages require a session
- * cookie holding an unexpired token, and signed-in users skip the login page.
- * The backend verifies the token on every API call; /auth/me confirms the
- * session when the app loads.
+ * Route protection: pages require a session cookie holding an unexpired
+ * token, and signed-in users skip the login page.
+ *
+ * When the access token has expired (or is about to) and a refresh cookie is
+ * present, the session is continued with FastAPI's POST /auth/refresh and the
+ * new tokens are stored before the page loads. This is the only network call
+ * made here. The backend still verifies the token on every API call, and
+ * /auth/me confirms the session when the app loads.
  */
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const token = request.cookies.get(SESSION_COOKIE)?.value;
-  const signedIn = isTokenFresh(token);
+  const refreshToken = request.cookies.get(REFRESH_COOKIE)?.value;
 
-  if (PUBLIC_PATHS.has(pathname)) {
-    return signedIn ? NextResponse.redirect(new URL("/", request.url)) : NextResponse.next();
+  let refreshed: RefreshedSession | null = null;
+  if (!isTokenFresh(token, Date.now(), REFRESH_MARGIN_SECONDS) && refreshToken) {
+    refreshed = await refreshSession(refreshToken);
   }
+  const signedIn = refreshed !== null || isTokenFresh(token);
 
-  if (!signedIn) {
+  let response: NextResponse;
+  if (PUBLIC_PATHS.has(pathname)) {
+    response = signedIn ? NextResponse.redirect(new URL("/", request.url)) : NextResponse.next();
+  } else if (!signedIn) {
     const loginUrl = new URL(LOGIN_PATH, request.url);
     loginUrl.searchParams.set("next", `${pathname}${search}`);
-    if (token) loginUrl.searchParams.set("reason", "expired");
-    const response = NextResponse.redirect(loginUrl);
-    if (token) response.cookies.delete(SESSION_COOKIE);
-    return response;
+    if (token || refreshToken) loginUrl.searchParams.set("reason", "expired");
+    response = NextResponse.redirect(loginUrl);
+  } else {
+    response = NextResponse.next();
   }
 
-  return NextResponse.next();
+  if (refreshed) {
+    storeSession(response, request, refreshed);
+  } else if (!signedIn && (token || refreshToken)) {
+    // The session is over: remove both cookies.
+    clearSession(response);
+  }
+  return response;
 }
 
 export const config = {

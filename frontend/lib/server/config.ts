@@ -15,5 +15,15 @@ export const BACKEND_API_URL = (process.env.BACKEND_API_URL || process.env.NEXT_
 /** Name of the HttpOnly cookie that carries the backend access token. */
 export const SESSION_COOKIE = "nexasales_session";
 
+/**
+ * Name of the HttpOnly cookie that carries the refresh token (Day 30). It is
+ * only ever sent to FastAPI's /auth/refresh and /auth/logout, never with
+ * other API calls.
+ */
+export const REFRESH_COOKIE = "nexasales_refresh";
+
+/** Refresh the access token when it has less than this many seconds left. */
+export const REFRESH_MARGIN_SECONDS = 60;
+
 /** Upper bound for a single backend request. */
 export const BACKEND_TIMEOUT_MS = 15_000;

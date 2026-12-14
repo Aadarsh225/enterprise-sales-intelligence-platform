@@ -1,7 +1,9 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 import { callBackend, isSameOrigin } from "@/lib/server/backend";
-import { SESSION_COOKIE } from "@/lib/server/config";
+import { REFRESH_COOKIE, REFRESH_MARGIN_SECONDS, SESSION_COOKIE } from "@/lib/server/config";
+import { clearSession, refreshSession, storeSession, type RefreshedSession } from "@/lib/server/refresh";
+import { isTokenFresh } from "@/lib/server/session";
 
 /**
  * Backend-for-frontend gateway: forwards /api/backend/<resource>/... to the
@@ -11,6 +13,11 @@ import { SESSION_COOKIE } from "@/lib/server/config";
  * Only known resources are forwarded, so this route cannot be used to reach
  * arbitrary backend paths. FastAPI still performs all authentication and
  * authorization checks.
+ *
+ * Sessions are continued here (Day 30): an access token that has expired or
+ * is about to is exchanged first using the HttpOnly refresh cookie, and a 401
+ * is retried once after a refresh. The refresh token itself is only ever sent
+ * to /auth/refresh, never to the resource being called.
  */
 const ALLOWED_RESOURCES = new Set(["health", "customers", "products", "categories", "suppliers", "orders", "payments", "inventory", "departments", "employees", "sales-targets", "audit-logs", "imports", "data-quality", "analytics", "insights", "monitoring", "users", "auth"]);
 const ALLOWED_AUTH_PATHS = new Set(["me"]);
@@ -35,9 +42,27 @@ async function forward(request: NextRequest, context: Context): Promise<NextResp
     return NextResponse.json({ detail: "Cross-site request rejected" }, { status: 403 });
   }
 
-  const token = request.cookies.get(SESSION_COOKIE)?.value;
+  let token = request.cookies.get(SESSION_COOKIE)?.value;
+  const refreshToken = request.cookies.get(REFRESH_COOKIE)?.value;
   const body = method === "GET" || method === "DELETE" ? undefined : await request.text();
-  const result = await callBackend(`/${path.join("/")}${request.nextUrl.search}`, { method, body, token });
+  const target = `/${path.join("/")}${request.nextUrl.search}`;
+
+  let refreshed: RefreshedSession | null = null;
+  if (refreshToken && !isTokenFresh(token, Date.now(), REFRESH_MARGIN_SECONDS)) {
+    refreshed = await refreshSession(refreshToken);
+    if (refreshed) token = refreshed.accessToken;
+  }
+
+  let result = await callBackend(target, { method, body, token });
+  if (result.status === 401 && refreshToken && !refreshed) {
+    // FastAPI rejects a request before acting on it, so sending it again
+    // with a new access token is safe for every method.
+    refreshed = await refreshSession(refreshToken);
+    if (refreshed) {
+      token = refreshed.accessToken;
+      result = await callBackend(target, { method, body, token });
+    }
+  }
 
   const response =
     result.body === null
@@ -45,9 +70,11 @@ async function forward(request: NextRequest, context: Context): Promise<NextResp
       : NextResponse.json(result.body, { status: result.status });
   response.headers.set("Cache-Control", "no-store");
 
-  // The backend rejected the token (expired, invalid or user removed): end the session.
-  if (result.status === 401 && token) {
-    response.cookies.delete(SESSION_COOKIE);
+  if (result.status === 401 && (token || refreshToken)) {
+    // The session can't be continued (expired, revoked or user removed): end it.
+    clearSession(response);
+  } else if (refreshed) {
+    storeSession(response, request, refreshed);
   }
   return response;
 }

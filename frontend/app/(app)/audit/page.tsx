@@ -35,6 +35,7 @@ const ACTION_LABELS: Record<AuditAction, string> = {
   LOGOUT: "Signed out",
   ROLE_ASSIGNED: "Role assigned",
   ROLE_REVOKED: "Role removed",
+  REFRESH_TOKEN_REUSED: "Reused session token blocked",
 };
 
 const ACTION_STYLES: Record<AuditAction, string> = {
@@ -46,6 +47,7 @@ const ACTION_STYLES: Record<AuditAction, string> = {
   LOGOUT: "bg-slate-100 text-slate-700",
   ROLE_ASSIGNED: "bg-violet-50 text-violet-700",
   ROLE_REVOKED: "bg-violet-50 text-violet-700",
+  REFRESH_TOKEN_REUSED: "bg-red-50 text-red-700",
 };
 
 const selectClass = "rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700";

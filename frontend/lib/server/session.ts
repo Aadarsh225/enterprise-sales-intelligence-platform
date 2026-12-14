@@ -32,18 +32,31 @@ export function tokenExpiry(token: string): number | null {
   return null;
 }
 
-/** True if the token is structurally valid and not yet expired. */
-export function isTokenFresh(token: string | undefined, now = Date.now()): boolean {
+/**
+ * True if the token is structurally valid and not yet expired. With
+ * `marginSeconds`, it must also stay valid for at least that long.
+ */
+export function isTokenFresh(token: string | undefined, now = Date.now(), marginSeconds = 0): boolean {
   if (!token) return false;
   const exp = tokenExpiry(token);
-  return exp !== null && exp * 1000 > now;
+  return exp !== null && exp * 1000 > now + marginSeconds * 1000;
+}
+
+function isSecure(request: Request): boolean {
+  const url = new URL(request.url);
+  return url.protocol === "https:" || request.headers.get("x-forwarded-proto") === "https";
 }
 
 /** Cookie options: the cookie expires together with the token. */
 export function sessionCookieOptions(token: string, request: Request): SessionCookieOptions {
   const exp = tokenExpiry(token);
   const maxAge = exp === null ? 0 : Math.max(0, Math.floor(exp - Date.now() / 1000));
-  const url = new URL(request.url);
-  const secure = url.protocol === "https:" || request.headers.get("x-forwarded-proto") === "https";
-  return { httpOnly: true, sameSite: "strict", secure, path: "/", maxAge };
+  return { httpOnly: true, sameSite: "strict", secure: isSecure(request), path: "/", maxAge };
+}
+
+/** Refresh cookie options: the cookie lasts until the session ends. */
+export function refreshCookieOptions(expiresAt: string, request: Request): SessionCookieOptions {
+  const end = Date.parse(expiresAt);
+  const maxAge = Number.isNaN(end) ? 0 : Math.max(0, Math.floor((end - Date.now()) / 1000));
+  return { httpOnly: true, sameSite: "strict", secure: isSecure(request), path: "/", maxAge };
 }

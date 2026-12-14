@@ -297,7 +297,8 @@ export type AuditAction =
   | "LOGIN_FAILED"
   | "LOGOUT"
   | "ROLE_ASSIGNED"
-  | "ROLE_REVOKED";
+  | "ROLE_REVOKED"
+  | "REFRESH_TOKEN_REUSED";
 
 /** Column values recorded for a change; money is stored as a string. */
 export type AuditValues = Record<string, unknown>;
