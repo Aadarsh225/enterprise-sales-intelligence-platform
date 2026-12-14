@@ -26,20 +26,25 @@ Notes on sign-in throttling:
 
 Access is role-based, with four roles: **ADMIN**, **MANAGER**, **SALES** and **ANALYST**. Every endpoint declares the roles it allows (`require_role`), and the API enforces them. The sidebar hides pages a role can't use, but that is only a convenience, not the protection.
 
-- Anyone who can reach the web app can create an account on the **Create account** page (`/register`), but a new account has **no role** and can use nothing until an administrator assigns one:
+- Anyone who can reach the web app can create an account on the **Create account** page (`/register`), but a new account has **no role** and can use nothing until an administrator assigns one. Administrators do this on the **Users** page (`/users`) or from the server:
 
   ```powershell
   python -m app.cli assign-role --email someone@example.com --role ANALYST
   ```
 
-- The audit log and System status page are open to ADMIN only.
+- On the **Users** page administrators can also deactivate an account. A deactivated user can't sign in, and any open session stops working on its next request. Their records and history are kept.
+- Two rules protect administrator access. Both are enforced by the API and the CLI:
+  - you can't remove your own ADMIN role or deactivate yourself;
+  - the last active administrator can't lose the ADMIN role or be deactivated.
+- Order prices are checked on the server. SALES must use the product's catalogue price. When editing an order, they may also keep a price already stored on that order. Only MANAGER and ADMIN can agree a different price.
+- The audit log, Users and System status pages are open to ADMIN only.
 - `tests/test_permissions.py` and `e2e/check_rbac.mjs` check the full role matrix.
 
 ## Data protection
 
 | Control | Details |
 |---|---|
-| Audit trail | Creates, updates, deletes and sign-ins are recorded with the user, IP address and changed fields (ADMIN only, `/audit`). |
+| Audit trail | Creates, updates, deletes, sign-ins, sign-outs and role changes are recorded with the user, IP address and changed fields (ADMIN only, `/audit`). A role change records the account, the role and where it was made (`via` is `api` or `cli`). |
 | Database errors | Responses never include SQL, driver messages or connection details. Unhandled errors return a generic 500. |
 | Reporting access | Power BI uses the read-only `nexasales_bi` role, which can read only the `bi` schema views (`power-bi/create_bi_reader.sql`). |
 | Logs | No query strings, headers, request bodies, tokens, passwords or exception messages. Database URLs are masked. See [monitoring.md](monitoring.md). |

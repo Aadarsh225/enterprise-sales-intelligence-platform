@@ -49,6 +49,7 @@ All identifiers are UUID strings.
 |---|---|---|
 | `POST /auth/login` | public | `{email, password}` → `{access_token, token_type, user}` |
 | `POST /auth/register` | public | `{first_name, last_name, email, password}` (grants no role) |
+| `POST /auth/logout` | any authenticated user | records a `LOGOUT` audit event. Tokens are stateless and stay valid until they expire; the web app also deletes its cookie (added Day 29) |
 | `GET /auth/me` | any authenticated user | token claims `sub`, `email`, `exp`, plus `first_name`, `last_name`, active `roles` and the `permissions` granted through them (profile fields added on Day 12, additively) |
 | `GET /health`, `GET /health/database` | public | service and database status |
 | `GET /customers`, `GET /customers/{id}` | all four roles | customer(s). Since Day 18: `?search=` (code, company, contact name, email), `?customer_type=`, `?is_active=`, `?sort=oldest\|newest`, and paging (see below) |
@@ -67,7 +68,11 @@ All identifiers are UUID strings.
 | `POST /suppliers`, `PUT /suppliers/{id}` | ADMIN, MANAGER | `supplier_code` (3–30, unique), `name`, optional `email`, `phone`, `address`, `city`, `country`, `is_active` |
 | `DELETE /suppliers/{id}` | ADMIN | 409 if products use the supplier |
 | `GET /orders`, `GET /orders/{id}` | all four roles | order(s) with items and server-calculated totals. Since Day 18: `?search=` (order number), `?status=`, `?customer_id=`, `?salesperson_id=`, `?date_from=`/`?date_to=` (UTC days, inclusive), `?sort=oldest\|newest`, and paging |
-| `POST /orders`, `PUT /orders/{id}` | ADMIN, MANAGER, SALES | `customer_id`, `items[{product_id, quantity, unit_price}]` (at least one), `shipping_address`, `billing_address` (≥ 5 chars), optional `notes` |
+| `POST /orders`, `PUT /orders/{id}` | ADMIN, MANAGER, SALES | `customer_id`, `items[{product_id, quantity, unit_price}]` (at least one), `shipping_address`, `billing_address` (≥ 5 chars), optional `notes`. For SALES, `unit_price` must be the product's catalogue price; on update, the price already stored on that order for the product is also accepted. Otherwise the API returns 422 (Day 29). ADMIN and MANAGER may set any price |
+| `GET /users`, `GET /users/{id}` | ADMIN | sign-in accounts: `id`, `first_name`, `last_name`, `email`, `is_active`, `roles`, `created_at`. Filters `search` (name or email), `role` (a role name, or `NONE`), `is_active`, plus paging (added Day 29) |
+| `GET /users/roles` | ADMIN | the active roles: `name` and `description` |
+| `PUT /users/{id}/roles` | ADMIN | body `{roles: [...]}` replaces the user's roles. The response is the user plus `assigned` and `revoked`; each change is audited. 409 if you'd remove your own ADMIN role or the last active administrator's; 422 for an unknown role |
+| `PUT /users/{id}/status` | ADMIN | body `{is_active}`. Audited as a users UPDATE. 409 if you'd deactivate yourself or the last active administrator |
 | `DELETE /orders/{id}` | ADMIN | 409 if the order has payments |
 | `GET /payments`, `GET /payments/{id}` | all four roles | payment(s), newest first; `?order_id=<uuid>` filters by order (added Day 14); since Day 18 also `?payment_status=`, `?payment_method=` and paging |
 | `POST /payments` | ADMIN, MANAGER, SALES | `order_id`, `payment_method` (`CASH`/`CARD`/`BANK_TRANSFER`/`ONLINE`/`OTHER`), `payment_status` (default `COMPLETED`), `amount` (> 0, two decimals), optional `payment_reference` (3–100, unique; generated when omitted) and `transaction_date` (not in the future). 409 for a cancelled order; 422 if completed plus pending payments would exceed the order total |
@@ -87,7 +92,7 @@ All identifiers are UUID strings.
 | `GET /sales-targets`, `GET /sales-targets/{id}` | all four roles | targets with `achieved_amount`, `order_count` and `progress_percent` computed from non-cancelled orders in the month (UTC) credited to the employee, or to the department's employees; `?period=`, `?employee_id=`, `?department_id=` filter |
 | `POST /sales-targets`, `PUT /sales-targets/{id}` | ADMIN, MANAGER | exactly one of `employee_id` or `department_id`, `target_period` (any day; stored as the month start), `target_amount` (> 0). One target per owner and month (409) |
 | `DELETE /sales-targets/{id}` | ADMIN | |
-| `GET /audit-logs` | ADMIN | the audit trail, newest first (added Day 17): `items` (`action` `CREATE`/`UPDATE`/`DELETE`/`LOGIN`/`LOGIN_FAILED`, `resource_type` table name, `resource_id`, `old_values`, `new_values`, `user_email`, `user_name`, `ip_address`, `user_agent`), `total`, `limit`, `offset`. Filters: `resource_type`, `resource_id`, `user_id`, `action`, `created_from`, `created_to`; `limit` 1–500 (default 100), `offset`. Read-only |
+| `GET /audit-logs` | ADMIN | the audit trail, newest first (added Day 17): `items` (`action` `CREATE`/`UPDATE`/`DELETE`/`LOGIN`/`LOGIN_FAILED`/`LOGOUT`/`ROLE_ASSIGNED`/`ROLE_REVOKED`, `resource_type` table name, `resource_id`, `old_values`, `new_values`, `user_email`, `user_name`, `ip_address`, `user_agent`), `total`, `limit`, `offset`. Filters: `resource_type`, `resource_id`, `user_id`, `action`, `created_from`, `created_to`; `limit` 1–500 (default 100), `offset`. Read-only |
 | `POST /imports/{resource}` | ADMIN, MANAGER | `resource` is `customers` or `products`. Body `{file_name, content, dry_run (default true), skip_invalid (default false)}` with the CSV text (≤ 2,000,000 characters, ≤ 5,000 rows). Returns the import batch with `status` (`VALIDATED` dry run, `IMPORTED`, `REJECTED`), row counts and `errors` (`row` is the file line). 422 for an unusable file (added Day 19) |
 | `GET /imports`, `GET /imports/{id}` | ADMIN, MANAGER | import history, newest first (`error_count` in the list, `errors` on one import); `?resource_type=` and paging |
 | `GET /imports/templates/{resource}` | ADMIN, MANAGER | the CSV columns: `required`, `optional`, `header`, `max_rows` |
@@ -190,7 +195,9 @@ Browser ──(same origin, HttpOnly cookie)──▶ Next.js route handlers ─
 - `/api/backend/...` forwards requests to FastAPI under `/api/v1/...`, adding
   the bearer token from the cookie. FastAPI remains the only authority for
   authentication and authorization.
-- `POST /api/auth/logout` deletes the cookie.
+- `POST /api/auth/logout` calls FastAPI's `POST /auth/logout` with the
+  session token, so the sign-out is audited, then deletes the cookie. The
+  backend call is best effort: the cookie is deleted even if it fails.
 - `POST /api/auth/register` forwards only `first_name`, `last_name`, `email`
   and `password` to FastAPI's public `POST /auth/register`. It is same-origin
   only and starts no session; the new account has no role until an
@@ -218,13 +225,14 @@ Next.js server uses it to reach FastAPI.
 | `/customers` | customer CRUD | Search, details dialog, create/edit form with field errors (409 duplicate code mapped to the field), delete confirmation (409 when the customer has orders) |
 | `/products` | product CRUD | Prices kept as decimal strings (at most 2 decimals), 409 duplicate code/SKU and 404 unknown category/supplier mapped to fields |
 | `/categories`, `/suppliers` | catalogue CRUD | Categories and suppliers belong to the product catalogue and use the product permissions (`product:create` etc.). The product form picks them from lists instead of typing IDs, and the product list and details show their names. Deleting one that products still use returns 409; deactivate it instead. |
-| `/orders` | order CRUD + customer/product lists | Customer and product chosen from lists loaded from the API (no free-typed UUIDs), several item lines, quantity 1–2,147,483,647, unit price defaulting to the catalogue price. The form shows an *estimated* total; the toast, list and details show the server's `total_amount`. `?view=<id>` deep-links to an order's details. |
+| `/orders` | order CRUD + customer/product lists | Customer and product chosen from lists loaded from the API (no free-typed UUIDs), several item lines, quantity 1–2,147,483,647, unit price defaulting to the catalogue price. For users without MANAGER or ADMIN, the price is read-only and follows the chosen product. The form shows an *estimated* total; the toast, list and details show the server's `total_amount`. `?view=<id>` deep-links to an order's details. |
 | `/payments` | `GET /payments`; order details use `GET/POST/PUT/DELETE /payments` | Order details show the payment status, amount paid, pending payments and balance due, list the order's payments and let permitted users record a payment (amount defaults to the open balance, which excludes pending payments), complete, fail or cancel a pending payment, refund a completed one, or delete one that is not a financial record. The orders list has a Payment column. `/payments` is a read-only, searchable register whose rows link to their orders. |
 | `/inventory` | `GET /inventory`, `GET/POST /inventory/movements`, `PUT /inventory/{id}/reorder-level` | Stock per product with In stock / Low stock / Out of stock badges, a low-stock filter and search. Users with `product:update` record stock in, stock out and adjustments and set reorder levels; everyone can open a product's ledger, whose sales link to their orders. The order form shows units in stock for each product. |
 | `/employees`, `/departments`, `/targets` | employee, department and sales target CRUD | Employees are picked from active departments; departments and employees with history cannot be deleted (deactivate them). Targets are set per employee or department and month and show target, achieved value, order count and a progress bar, all from the API. The order form offers active employees as salesperson and order details show who is credited. Controls follow `employee:*` and `target:*`. |
 | `/analytics` | `GET /analytics/summary`, `/trend`, `/status`, `/top-products`, `/top-customers`, `/categories`, `/salespeople` | Period presets (7, 30, 90 days, 12 months) and custom UTC ranges; KPI cards with the change from the previous period; sales trend by day, week or month with a tooltip and a table view; breakdowns by status, product, customer, category and salesperson. |
 | `/analytics/segments` | `GET /analytics/rfm/segments`, `GET /analytics/rfm` | RFM segment summary and a paged list of scored customers, filterable by segment and reference day. |
 | `/insights` | `GET /insights/forecast`, `/churn`, `/churn/summary`, `/anomalies/days`, `/anomalies/orders` | Sales forecast with its 80% range, method and backtest; churn risk by level with a paged customer list; unusual sales days and orders. Each panel explains when there is not enough history. |
+| `/users` | `GET /users`, `GET /users/roles`, `PUT /users/{id}/roles`, `PUT /users/{id}/status` | ADMIN only. Search by name or email; filter by role (including *No role*) and status. Edit roles with checkboxes, and activate or deactivate with a confirmation. Your own row is marked and can't be deactivated. |
 | `/settings` | `GET /auth/me` | Name, email, roles, permission matrix and session expiry (read-only; there are no profile endpoints) |
 
 Every form uses a synchronous submit lock (`useSubmitLock`), so repeated clicks or Enter presses in the same tick send one request. Every list has loading, empty, error and "access restricted" (403) states. Unknown routes show a 404 page, and unexpected rendering errors are caught by a root error boundary.

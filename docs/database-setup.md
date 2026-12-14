@@ -81,7 +81,11 @@ registering, assign roles from the server:
 ```
 
 Role changes take effect on the next request; existing tokens do not need to
-be reissued.
+be reissued. Changes made with `assign-role` and `revoke-role` are recorded in
+the audit log as `ROLE_ASSIGNED` and `ROLE_REVOKED`, with `via` set to `cli`.
+The command refuses to remove the ADMIN role from the last active
+administrator. Once an administrator exists, roles can also be managed on the
+**Users** page (`/users`) of the web app.
 
 Accounts can be created on the web app's **Create account** page (`/register`)
 or with `POST /api/v1/auth/register`; either way they start with no role.
