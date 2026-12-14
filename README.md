@@ -13,7 +13,7 @@ NexaSales is a full-stack sales platform. It covers customers, the product catal
 | **Inventory** | Stock per location, and movements linked to orders |
 | **Orders and payments** | Order lifecycle, partial payments, refunds, and balance rules |
 | **Organisation** | Departments, employees, and monthly sales targets with progress |
-| **Analytics** | KPIs, sales trend, status mix, top products and customers, categories, salespeople, and RFM customer segments |
+| **Analytics** | KPIs, sales trend, status mix, top products and customers, categories, salespeople, RFM customer segments, sales by region, cohort retention, inventory turnover, and downloadable reports |
 | **Predictive insights** | Sales forecast with a backtest, churn risk per customer, and unusual days and orders |
 | **Data engineering** | CSV import with validation, data-quality report, and BI export |
 | **Power BI** | A read-only `bi` schema of star-schema views, a connection file, and DAX measures |
@@ -107,7 +107,7 @@ Database details are in [docs/database-setup.md](docs/database-setup.md).
 | Suite | Command | Notes |
 |---|---|---|
 | Backend | `cd backend; .\venv\Scripts\python -m pytest -q` | Uses its own `nexasales_test` database, which is dropped and rebuilt on every run |
-| End-to-end | `powershell -File e2e\run_all.ps1` | 21 browser and API suites on an isolated E2E database; see [e2e/README.md](e2e/README.md) |
+| End-to-end | `powershell -File e2e\run_all.ps1` | 22 browser and API suites on an isolated E2E database; see [e2e/README.md](e2e/README.md) |
 | CI | GitHub Actions on every push and pull request | Backend tests, frontend type check, lint and build, dependency audit, and Docker stack smoke test |
 
 ## Project structure

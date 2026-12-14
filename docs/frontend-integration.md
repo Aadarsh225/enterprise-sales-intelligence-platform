@@ -133,7 +133,10 @@ role may read them): `summary` (KPIs with the change from the previous period
 of the same length), `trend` (`granularity=day|week|month`, every bucket
 present, empty ones as zero), `status`, `top-products`, `top-customers`,
 `categories`, `salespeople`, and RFM customer segmentation in `rfm` (paged
-like the other lists, filterable by `segment`) and `rfm/segments`. Periods are
+like the other lists, filterable by `segment`) and `rfm/segments`. Day 31
+added `regions` (`level=country|state|city`), `cohorts` (`months`,
+`month_to=YYYY-MM`) and `inventory-turnover` (default 90 days,
+`sort=fastest|slowest`), which the Reports page (`/reports`) uses. Periods are
 whole UTC days set by `date_from` and `date_to` (default: the last 30 days, at
 most five years); RFM takes an `as_of` day. The Analytics page (`/analytics`)
 and the Customer segments page (`/analytics/segments`) read only these
@@ -241,6 +244,7 @@ Next.js server uses it to reach FastAPI.
 | `/employees`, `/departments`, `/targets` | employee, department and sales target CRUD | Employees are picked from active departments; departments and employees with history cannot be deleted (deactivate them). Targets are set per employee or department and month and show target, achieved value, order count and a progress bar, all from the API. The order form offers active employees as salesperson and order details show who is credited. Controls follow `employee:*` and `target:*`. |
 | `/analytics` | `GET /analytics/summary`, `/trend`, `/status`, `/top-products`, `/top-customers`, `/categories`, `/salespeople` | Period presets (7, 30, 90 days, 12 months) and custom UTC ranges; KPI cards with the change from the previous period; sales trend by day, week or month with a tooltip and a table view; breakdowns by status, product, customer, category and salesperson. |
 | `/analytics/segments` | `GET /analytics/rfm/segments`, `GET /analytics/rfm` | RFM segment summary and a paged list of scored customers, filterable by segment and reference day. |
+| `/reports` | `GET /analytics/regions`, `/cohorts`, `/inventory-turnover`, `/top-products`, `/top-customers`, `/categories`, `/salespeople` | Choose a report and its period or options. Each shows a table and a note that defines its figures, and can be downloaded as CSV (built in the browser from the same data, with formula-like text neutralised) or printed. A table loaded for an earlier selection is never shown under a new title. |
 | `/insights` | `GET /insights/forecast`, `/churn`, `/churn/summary`, `/anomalies/days`, `/anomalies/orders` | Sales forecast with its 80% range, method and backtest; churn risk by level with a paged customer list; unusual sales days and orders. Each panel explains when there is not enough history. |
 | `/users` | `GET /users`, `GET /users/roles`, `PUT /users/{id}/roles`, `PUT /users/{id}/status` | ADMIN only. Search by name or email; filter by role (including *No role*) and status. Edit roles with checkboxes, and activate or deactivate with a confirmation. Your own row is marked and can't be deactivated. |
 | `/settings` | `GET /auth/me` | Name, email, roles, permission matrix and session expiry (read-only; there are no profile endpoints) |

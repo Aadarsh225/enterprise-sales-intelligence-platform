@@ -39,6 +39,46 @@ token gets 401. Invalid parameters get 422.
 | `/analytics/salespeople` | period | Orders and order value per credited employee; orders without one are "Unassigned" |
 | `/analytics/rfm` | `as_of`, `segment`, `limit`, `offset` | Scored customers, highest spend first. Without `limit` a list; with it `{items, total, limit, offset}` |
 | `/analytics/rfm/segments` | `as_of` | Per segment: customers, share, spend, share of spend, average days since last order, average orders |
+| `/analytics/regions` | period, `level=country\|state\|city` (default `country`) | Orders, customers, order value and share per region (Day 31) |
+| `/analytics/cohorts` | `months` 1–36 (default 12), `month_to` `YYYY-MM` (default this month) | One cohort per month with its new customers and, for each later month, active customers, retention % and order value; a size-weighted `average` per month offset (Day 31) |
+| `/analytics/inventory-turnover` | period (default the last **90** days), `sort=fastest\|slowest` | Per product: opening, closing and average stock, units sold, turnover, days of inventory and cost of units sold; overall `summary` (Day 31) |
+
+## Sales by region
+
+Orders keep their delivery address as free text, so a customer's region comes
+from their address book. The address used is chosen in this order:
+1. the default shipping address;
+2. any other default address;
+3. any shipping address;
+4. the oldest address.
+
+Customers without an address are reported as **Unknown**. Place names are
+grouped ignoring case and surrounding spaces, and each group is shown with the
+spelling of its earliest address.
+
+## Cohort retention
+
+- A customer's **cohort** is the UTC month of their first non-cancelled order, ever.
+- Month 0 is that month, so it is always 100%.
+- For each later month, **retention** is the share of the cohort with at least one non-cancelled order in that month.
+- Customers whose first order came before the report's first month are not in any cohort.
+- The **average** row weights every cohort by its size. It only includes cohorts old enough to have reached that month.
+
+## Inventory turnover
+
+Every stock change writes a signed row to the inventory ledger, so the stock at any past moment is today's stock minus the movements since then. For each product over the period:
+
+| Figure | Definition |
+|---|---|
+| Opening / closing stock | Units on hand when the period starts / ends |
+| Units sold | Units that left through orders: order SALEs minus order RETURNs (edits and cancellations) recorded in the period. Damage and adjustments are not sales. |
+| Average stock | (opening + closing) / 2 |
+| Turnover | Units sold ÷ average stock; empty when the average is 0 |
+| Days of inventory | Period days × average stock ÷ units sold: how long the average stock lasts at this rate; empty when nothing was sold |
+| Cost of units sold, average stock value | At the product's **current** cost price, because past cost prices are not stored |
+
+Products with no stock and no sales in the period are left out. The
+`summary` turnover and days use the value totals across all products.
 
 ## RFM segmentation
 
@@ -80,3 +120,10 @@ order, even if that customer does nothing.
   by month beyond, unless the user picks otherwise.
 - **Customer segments** (`/analytics/segments`): the segment summary and a
   paged list of scored customers, filterable by segment and reference day.
+- **Reports** (`/reports`, every role, Day 31). Reports available:
+  - sales by region (country, state or city);
+  - customer cohorts, with retention shaded on a single blue scale and the percentage written in every cell;
+  - inventory turnover (slowest or fastest moving first);
+  - sales by product, customer, category and salesperson (products and customers: up to 100 rows, highest order value first).
+
+  Every report can be downloaded as CSV. Numbers are written unformatted, and the file is UTF-8 with a byte-order mark for Excel. Text that a spreadsheet would run as a formula (starting with `=`, `+`, `-` or `@`) is prefixed with `'`. Reports can also be printed without the app's navigation.
