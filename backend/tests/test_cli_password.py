@@ -99,3 +99,44 @@ def test_inactive_account_is_updated_with_a_warning(db, make_user):
 
     assert "inactive" in message
     assert login(user.email, NEW_PASSWORD) == 403
+
+
+# --------------------------------------------------------------------------- #
+# Day 29: role changes from the command line are audited
+# --------------------------------------------------------------------------- #
+
+def test_cli_role_changes_are_audited(db, make_user):
+    from sqlalchemy import select
+
+    from app.models.audit import AuditLog
+
+    user = make_user()
+    make_user("ADMIN")  # keeps an active administrator
+
+    cli.assign_role(db, user.email, "manager")
+    cli.revoke_role(db, user.email, "MANAGER")
+
+    db.expire_all()
+    rows = db.scalars(select(AuditLog).where(AuditLog.resource_id == user.id).order_by(AuditLog.created_at)).all()
+    assert [(r.action, r.new_values["role"], r.new_values["via"]) for r in rows] == [
+        ("ROLE_ASSIGNED", "MANAGER", "cli"),
+        ("ROLE_REVOKED", "MANAGER", "cli"),
+    ]
+    assert all(r.user_id is None for r in rows)  # no signed-in actor on the command line
+
+
+def test_cli_cannot_remove_the_last_active_admin(db, make_user):
+    from sqlalchemy import select, update
+
+    from app.models.identity import Role, User, UserRole
+
+    only = make_user("ADMIN")
+    # Deactivate every other administrator for this check.
+    admin_ids = select(UserRole.user_id).join(Role, Role.id == UserRole.role_id).where(Role.name == "ADMIN")
+    db.execute(update(User).where(User.id.in_(admin_ids), User.id != only.id).values(is_active=False))
+    db.commit()
+
+    with pytest.raises(SystemExit, match="last active administrator"):
+        cli.revoke_role(db, only.email, "ADMIN")
+
+    assert cli.show_roles(db, only.email) == f"{only.email}: ADMIN"

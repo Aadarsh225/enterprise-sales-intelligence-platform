@@ -16,13 +16,15 @@ import argparse
 import getpass
 import sys
 
-from sqlalchemy import delete, select
+from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.permissions import get_user_role_names
 from app.core.security import hash_password
 from app.db.session import SessionLocal
-from app.models.identity import Role, User, UserRole
+from app.models.identity import Role, User
+from app.services import user_admin
 
 
 def _get_user(db: Session, email: str) -> User:
@@ -40,23 +42,32 @@ def _get_role(db: Session, name: str) -> Role:
     return role
 
 
+def _change_roles(db: Session, user: User, wanted: set[str]) -> None:
+    """Apply a role change with the same rules and audit events as the admin
+    API (app/services/user_admin.py), recorded with via="cli"."""
+    try:
+        user_admin.set_roles(db, user, sorted(wanted), actor_id=None, via="cli")
+    except HTTPException as error:
+        db.rollback()
+        raise SystemExit(f"{error.detail}. Nothing was changed.")
+    db.commit()
+
+
 def assign_role(db: Session, email: str, role_name: str) -> str:
     user, role = _get_user(db, email), _get_role(db, role_name)
-    if db.get(UserRole, (user.id, role.id)) is not None:
+    current = set(user_admin.role_names(db, user.id))
+    if role.name in current:
         return f"{email} already has role {role.name}."
-    db.add(UserRole(user_id=user.id, role_id=role.id))
-    db.commit()
+    _change_roles(db, user, current | {role.name})
     return f"Assigned role {role.name} to {email}."
 
 
 def revoke_role(db: Session, email: str, role_name: str) -> str:
     user, role = _get_user(db, email), _get_role(db, role_name)
-    result = db.execute(
-        delete(UserRole).where(UserRole.user_id == user.id, UserRole.role_id == role.id)
-    )
-    db.commit()
-    if result.rowcount == 0:
+    current = set(user_admin.role_names(db, user.id))
+    if role.name not in current:
         return f"{email} did not have role {role.name}."
+    _change_roles(db, user, current - {role.name})
     return f"Revoked role {role.name} from {email}."
 
 
