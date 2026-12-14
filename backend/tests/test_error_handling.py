@@ -509,6 +509,12 @@ EXPECTED_OPERATIONS = PUBLIC_OPERATIONS | {("get", f"{API}/auth/me")} | {
     ("get", f"{API}/insights/anomalies/orders"),
     # Monitoring (Day 25).
     ("get", f"{API}/monitoring/metrics"),
+    # User management (Day 29).
+    ("get", f"{API}/users"),
+    ("get", f"{API}/users/roles"),
+    ("get", f"{API}/users/{{user_id}}"),
+    ("put", f"{API}/users/{{user_id}}/roles"),
+    ("put", f"{API}/users/{{user_id}}/status"),
 }
 
 

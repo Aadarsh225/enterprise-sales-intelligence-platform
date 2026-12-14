@@ -21,7 +21,8 @@ the bookkeeping timestamps ``created_at`` and ``updated_at``.
 
 Stock levels, stock ledger rows, order lines and role assignments are not
 audited row by row: the inventory ledger already records every stock change
-with its author, and order lines change together with their order.
+with its author, order lines change together with their order, and role
+changes are recorded as ROLE_ASSIGNED / ROLE_REVOKED events on the user.
 """
 import enum
 import uuid
@@ -59,8 +60,22 @@ ACTION_UPDATE = "UPDATE"
 ACTION_DELETE = "DELETE"
 ACTION_LOGIN = "LOGIN"
 ACTION_LOGIN_FAILED = "LOGIN_FAILED"
+ACTION_LOGOUT = "LOGOUT"
+# Role assignments are rows of user_roles, which is not audited row by row;
+# these events record them on the user instead (resource_type "users").
+ACTION_ROLE_ASSIGNED = "ROLE_ASSIGNED"
+ACTION_ROLE_REVOKED = "ROLE_REVOKED"
 
-ACTIONS = (ACTION_CREATE, ACTION_UPDATE, ACTION_DELETE, ACTION_LOGIN, ACTION_LOGIN_FAILED)
+ACTIONS = (
+    ACTION_CREATE,
+    ACTION_UPDATE,
+    ACTION_DELETE,
+    ACTION_LOGIN,
+    ACTION_LOGIN_FAILED,
+    ACTION_LOGOUT,
+    ACTION_ROLE_ASSIGNED,
+    ACTION_ROLE_REVOKED,
+)
 
 MAX_USER_AGENT_LENGTH = 500
 
