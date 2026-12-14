@@ -229,3 +229,108 @@ def test_every_role_can_read_cohorts(headers_for_role, role):
 )
 def test_invalid_cohort_requests_return_422(admin_headers, params):
     get("cohorts", admin_headers, status=422, **params)
+
+
+# --------------------------------------------------------------------------- #
+# Inventory turnover
+# --------------------------------------------------------------------------- #
+
+@pytest.fixture
+def move(db):
+    """Record a stock movement at an exact time and keep on-hand stock in step with the ledger."""
+    from app.models import Inventory, InventoryTransaction
+
+    def _move(product, kind: str, quantity: int, when: str, order: bool = False):
+        db.add(
+            InventoryTransaction(
+                product_id=product.id,
+                transaction_type=kind,
+                quantity=quantity,
+                reference_type="ORDER" if order else None,
+                reference_id=uuid.uuid4() if order else None,
+                created_at=at(when),
+            )
+        )
+        stock = db.query(Inventory).filter_by(product_id=product.id).one()
+        stock.quantity_on_hand += quantity
+        db.commit()
+
+    return _move
+
+
+@pytest.fixture
+def stocked(make_product, move):
+    a = make_product("TA-A", quantity=0, cost_price="10.00")
+    move(a, "PURCHASE", 100, "2026-02-15T09:00:00")
+    move(a, "SALE", -30, "2026-03-10T09:00:00", order=True)
+    move(a, "SALE", -20, "2026-03-20T09:00:00", order=True)
+    move(a, "RETURN", 10, "2026-03-25T09:00:00", order=True)  # an order was reduced
+    move(a, "PURCHASE", 50, "2026-04-05T09:00:00")  # after the period
+    b = make_product("TA-B", quantity=0, cost_price="10.00")
+    move(b, "PURCHASE", 20, "2026-01-01T09:00:00")
+    make_product("TA-C", quantity=0)  # never stocked, never sold
+    d = make_product("TA-D", quantity=0, cost_price="10.00")
+    move(d, "PURCHASE", 10, "2026-02-01T09:00:00")
+    move(d, "DAMAGE", -5, "2026-03-15T09:00:00")  # stock out, but not a sale
+    return a, b, d
+
+
+def test_turnover_is_computed_from_the_ledger(admin_headers, stocked):
+    data = get("inventory-turnover", admin_headers, **MARCH)
+
+    assert data["period"]["days"] == 31
+    rows = {p["product_code"]: p for p in data["products"]}
+    assert set(rows) == {"TA-A", "TA-B", "TA-D"}  # TA-C had nothing to turn over
+    a = rows["TA-A"]
+    assert (a["opening_stock"], a["closing_stock"], a["average_stock"], a["units_sold"]) == (100, 60, 80.0, 40)
+    assert (a["turnover"], a["days_of_inventory"], a["cost_of_units_sold"]) == (0.5, 62.0, 400.0)
+    b = rows["TA-B"]
+    assert (b["opening_stock"], b["closing_stock"], b["units_sold"], b["turnover"], b["days_of_inventory"]) == (20, 20, 0, 0.0, None)
+    d = rows["TA-D"]
+    assert (d["opening_stock"], d["closing_stock"], d["average_stock"], d["units_sold"]) == (10, 5, 7.5, 0)
+    assert data["summary"] == {
+        "products": 3,
+        "units_sold": 40,
+        "cost_of_units_sold": 400.0,
+        "average_stock_value": 1075.0,
+        "turnover": 0.37,
+        "days_of_inventory": 83.3,
+        "not_selling": 2,
+    }
+
+
+def test_turnover_sorting(admin_headers, stocked):
+    fastest = [p["product_code"] for p in get("inventory-turnover", admin_headers, **MARCH)["products"]]
+    slowest = [p["product_code"] for p in get("inventory-turnover", admin_headers, sort="slowest", **MARCH)["products"]]
+
+    assert fastest == ["TA-A", "TA-B", "TA-D"]
+    assert slowest == ["TA-B", "TA-D", "TA-A"]
+
+
+def test_product_sold_out_with_no_stock_left_has_no_turnover(admin_headers, make_product, move):
+    p = make_product("TA-E", quantity=0)
+    move(p, "PURCHASE", 5, "2026-03-02T09:00:00")
+    move(p, "SALE", -5, "2026-03-03T09:00:00", order=True)
+
+    [row] = get("inventory-turnover", admin_headers, **MARCH)["products"]
+
+    # Opening and closing stock are both 0: there is no average stock to turn over.
+    assert (row["average_stock"], row["units_sold"], row["turnover"], row["days_of_inventory"]) == (0.0, 5, None, None)
+
+
+def test_turnover_defaults_to_ninety_days(admin_headers):
+    data = get("inventory-turnover", admin_headers)
+
+    assert data["period"]["days"] == 90
+    assert data["products"] == []
+    assert data["summary"]["turnover"] is None
+
+
+@pytest.mark.parametrize("role", ["ADMIN", "MANAGER", "SALES", "ANALYST"])
+def test_every_role_can_read_turnover(headers_for_role, role):
+    get("inventory-turnover", headers_for_role(role), **MARCH)
+
+
+@pytest.mark.parametrize("params", [{"sort": "random"}, {"date_from": "2026-03-10", "date_to": "2026-03-01"}])
+def test_invalid_turnover_requests_return_422(admin_headers, params):
+    get("inventory-turnover", admin_headers, status=422, **params)

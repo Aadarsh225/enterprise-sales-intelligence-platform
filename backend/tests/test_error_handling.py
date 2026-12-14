@@ -505,6 +505,7 @@ EXPECTED_OPERATIONS = PUBLIC_OPERATIONS | {("get", f"{API}/auth/me"), ("post", f
     ("get", f"{API}/analytics/rfm/segments"),
     ("get", f"{API}/analytics/regions"),
     ("get", f"{API}/analytics/cohorts"),
+    ("get", f"{API}/analytics/inventory-turnover"),
     # Predictive insights (Day 21).
     ("get", f"{API}/insights/forecast"),
     ("get", f"{API}/insights/churn"),

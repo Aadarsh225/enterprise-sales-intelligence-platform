@@ -15,7 +15,7 @@ from app.api.listing import PageParams, page_list, page_params
 from app.core.permissions import require_role
 from app.db.session import get_db
 from app.schemas.common import APIResponse
-from app.services import analytics, cohorts, regions, rfm
+from app.services import analytics, cohorts, regions, rfm, turnover
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
@@ -131,6 +131,19 @@ def get_cohorts(
 ):
     """Monthly customer cohorts and their retention (added Day 31); see app/services/cohorts.py."""
     return APIResponse(message="Cohort retention generated", data=cohorts.retention(db, months, month_to))
+
+
+@router.get("/inventory-turnover", response_model=APIResponse)
+def get_inventory_turnover(
+    date_from: date | None = Query(default=None, description="First day of the period (UTC). Default: 89 days before date_to"),
+    date_to: date | None = DateTo,
+    sort: Literal[turnover.SORTS] = Query(default="fastest", description="fastest or slowest moving first"),
+    current_user: dict = Depends(readers),
+    db: Session = Depends(get_db),
+):
+    """Stock turnover per product from the inventory ledger (added Day 31); see app/services/turnover.py."""
+    start, end = turnover.resolve(date_from, date_to)
+    return APIResponse(message="Inventory turnover generated", data=turnover.inventory_turnover(db, start, end, sort))
 
 
 @router.get("/rfm/segments", response_model=APIResponse)
