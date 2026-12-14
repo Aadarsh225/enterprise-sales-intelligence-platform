@@ -20,6 +20,7 @@ from app.services import login_throttle
 from app.services.audit import (
     ACTION_LOGIN,
     ACTION_LOGIN_FAILED,
+    ACTION_LOGOUT,
     record_event,
     set_audit_context,
 )
@@ -165,6 +166,23 @@ def login_user(user: UserLogin, request: Request, db: Session = Depends(get_db))
             "user": serialize_user(existing_user),
         },
     )
+
+
+@router.post("/logout", response_model=APIResponse)
+def logout_user(
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Record the end of a session.
+
+    Access tokens are stateless and stay valid until they expire; the web
+    client deletes its HttpOnly session cookie after calling this endpoint.
+    This endpoint exists so that sign-outs appear in the audit trail.
+    """
+    user_id = parse_user_id(current_user["sub"])
+    record_event(db, ACTION_LOGOUT, "users", resource_id=user_id)
+    db.commit()
+    return APIResponse(message="Logged out")
 
 
 @router.get("/me")

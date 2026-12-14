@@ -450,7 +450,7 @@ PUBLIC_OPERATIONS = {
     ("post", f"{API}/auth/login"),
 }
 
-EXPECTED_OPERATIONS = PUBLIC_OPERATIONS | {("get", f"{API}/auth/me")} | {
+EXPECTED_OPERATIONS = PUBLIC_OPERATIONS | {("get", f"{API}/auth/me"), ("post", f"{API}/auth/logout")} | {
     (method, path)
     for resource, item in (
         ("customers", "customer_id"),

@@ -146,6 +146,23 @@ def test_successful_login_is_recorded(db, admin):
     assert entry.resource_type == "users"
 
 
+def test_logout_is_recorded(db, admin):
+    response = client.post(f"{API}/auth/logout", headers={**admin.headers, **AGENT})
+    assert response.status_code == 200, response.text
+    assert response.json()["message"] == "Logged out"
+
+    [entry] = entries(db, action="LOGOUT")
+    assert entry.user_id == admin.id
+    assert entry.resource_id == admin.id
+    assert entry.resource_type == "users"
+    assert entry.user_agent == AGENT["User-Agent"]
+
+
+def test_logout_requires_authentication(db):
+    assert client.post(f"{API}/auth/logout").status_code == 401
+    assert entries(db, action="LOGOUT") == []
+
+
 @pytest.mark.parametrize(
     "case, reason, status",
     [("unknown", "unknown email", 401), ("wrong", "wrong password", 401), ("inactive", "inactive account", 403)],
