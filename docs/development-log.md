@@ -2573,3 +2573,59 @@ Day 29 completed. Azure deployment (Day 26) is still postponed. Remaining audit 
 - refresh tokens;
 - region, cohort and turnover analytics, and reports;
 - Excel ingestion and customer clustering.
+
+## Day 30 – Refresh Tokens
+
+### Objective
+
+Keep people signed in for a working week without long-lived access tokens. Until now the session ended when the 30-minute access token expired, and nothing could be revoked server-side.
+
+### Work Completed
+
+1. **Session storage (`refresh_tokens`, migration `8e4a6c2d1f57`).**
+   - Each sign-in starts a session family.
+   - Only a SHA-256 hash of each 256-bit refresh token is stored, with its expiry, use and revocation times, IP address and user agent.
+   - A user's finished sessions are removed at their next sign-in.
+2. **Rotation and reuse detection (`app/services/refresh_tokens.py`).**
+   - Every refresh replaces the token, and a session never lasts beyond `REFRESH_TOKEN_EXPIRE_DAYS` (7) from sign-in.
+   - A replaced token presented again within 30 seconds is treated as two browser requests racing: it gets a new access token only.
+   - Presented later, it is treated as a copied token: the whole session is revoked and audited as `REFRESH_TOKEN_REUSED`.
+3. **API.**
+   - Login also returns `refresh_token` and `refresh_expires_at`. These are additive; existing fields are unchanged.
+   - New public `POST /auth/refresh`.
+   - `POST /auth/logout` accepts the refresh token and ends that session only, never another user's.
+   - Deactivating an account (Users page or API) and `set-password` end all of the user's sessions.
+4. **Web app.**
+   - The refresh token is kept in a second HttpOnly, SameSite=Strict cookie.
+   - `proxy.ts` (page loads) and the gateway (API calls) exchange an access token that has expired or has under a minute left, and store the new tokens.
+   - The gateway retries a 401 once after a refresh.
+   - Sign-out sends the refresh token for revocation and removes both cookies.
+   - The audit page labels the new event.
+5. **E2E.** New `e2e/check_session.mjs`, so `run_all.ps1` now runs 21 suites. Access-token expiry is simulated by removing or forging the access cookie.
+6. **Docs.** `security.md`, `frontend-integration.md`, `database-setup.md`, `README.md` and `.env.example`.
+
+### Test Results
+
+- Backend: full suite 1163 passed, 1 skipped (run alone). New tests cover:
+  - hashing;
+  - session length;
+  - rotation;
+  - the grace period;
+  - reuse revocation and its audit;
+  - per-session sign-out;
+  - deactivation and password-reset revocation;
+  - bad requests;
+  - tokens never written to the audit log.
+- E2E: all 21 suites passed (898 checks). The new session suite passed 30/30.
+- Frontend type check, lint and production build are clean.
+
+### Database Notes
+
+- New table `refresh_tokens`. Run `alembic upgrade head` on your own database before signing in; until then, signing in fails. Docker runs the migration itself (`RUN_MIGRATIONS=true`).
+- `nexasales_db` was not touched by these changes or tests.
+
+### Status
+
+Day 30 completed. Azure deployment (Day 26) is still postponed. Remaining audit items:
+- region, cohort and turnover analytics, and reports;
+- Excel ingestion and customer clustering.
