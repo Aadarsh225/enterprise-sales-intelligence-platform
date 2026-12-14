@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.listing import PageParams, list_or_page, matches, page_params, search_query
-from app.core.permissions import require_role
+from app.core.permissions import get_user_role_names, require_role
 from app.core.security import parse_user_id
 from app.db.errors import is_foreign_key_violation, money_out, to_money
 from app.db.session import get_db
@@ -30,6 +30,8 @@ HAS_PAYMENTS = "Order has payments and cannot be deleted"
 # Largest value a NUMERIC(12,2) column can hold.
 MAX_AMOUNT = Decimal("9999999999.99")
 GONE = "Order references a customer or product that no longer exists"
+# Roles that may agree a price other than the catalogue price.
+PRICE_OVERRIDE_ROLES = frozenset({"ADMIN", "MANAGER"})
 
 
 def serialize_order(order: Order) -> dict:
@@ -91,6 +93,36 @@ def _validate_salesperson(db: Session, salesperson_id: uuid.UUID | None, current
         raise HTTPException(status_code=422, detail="Salesperson is inactive")
 
 
+def _check_prices(db: Session, data: OrderCreate, current_user: dict, existing: Order | None = None) -> None:
+    """Enforce the pricing rule on the server.
+
+    ADMIN and MANAGER may agree any price. Other roles (SALES) must use the
+    product's current catalogue price; when updating an order they may also
+    keep the price already stored on that order for the same product, so a
+    later catalogue change does not block unrelated edits.
+    """
+    if get_user_role_names(db, parse_user_id(current_user["sub"])) & PRICE_OVERRIDE_ROLES:
+        return
+    products = {
+        product.id: product
+        for product in db.scalars(select(Product).where(Product.id.in_({item.product_id for item in data.items})))
+    }
+    kept: dict[uuid.UUID, set[Decimal]] = {}
+    for line in existing.items if existing is not None else []:
+        kept.setdefault(line.product_id, set()).add(to_money(line.unit_price))
+    for item in data.items:
+        product = products[item.product_id]
+        allowed = {to_money(product.unit_price)} | kept.get(item.product_id, set())
+        if to_money(item.unit_price) not in allowed:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Unit price for {product.product_code} must be the catalogue price "
+                    f"{to_money(product.unit_price)}; only a manager or administrator can agree a different price"
+                ),
+            )
+
+
 def _build_items(data: OrderCreate) -> tuple[list[OrderItem], Decimal]:
     """Create the order lines and the order total, using exact decimal maths."""
     items = []
@@ -130,6 +162,7 @@ def create_order(
 ):
     _validate_references(db, order)
     _validate_salesperson(db, order.salesperson_id)
+    _check_prices(db, order, current_user)
     items, total = _build_items(order)
 
     sequence_number = db.execute(order_number_seq.next_value()).scalar_one()
@@ -242,6 +275,7 @@ def update_order(
     salesperson_given = "salesperson_id" in order.model_fields_set
     if salesperson_given:
         _validate_salesperson(db, order.salesperson_id, existing.salesperson_id)
+    _check_prices(db, order, current_user, existing)
     items, total = _build_items(order)
     committed = committed_amount(existing)
     if total < committed:

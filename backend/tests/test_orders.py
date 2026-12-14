@@ -476,8 +476,9 @@ def test_role_permissions_match_matrix(client, create, payload, refs, headers_fo
     actual = {
         "list": client.get(BASE_URL, headers=headers).status_code,
         "get": client.get(url, headers=headers).status_code,
-        "create": client.post(BASE_URL, json=payload(), headers=headers).status_code,
-        "update": client.put(url, json=payload(items=[item(refs["p1"], 1, 1.0)]), headers=headers).status_code,
+        # Catalogue prices, so every role allowed to write passes the pricing rule.
+        "create": client.post(BASE_URL, json=payload(items=[item(refs["p1"], 2, 25.0)]), headers=headers).status_code,
+        "update": client.put(url, json=payload(items=[item(refs["p1"], 1, 25.0)]), headers=headers).status_code,
         "delete": client.delete(url, headers=headers).status_code,
     }
 
@@ -490,15 +491,75 @@ def test_role_permissions_match_matrix(client, create, payload, refs, headers_fo
 @pytest.mark.parametrize("role", ["MANAGER", "SALES"])
 def test_allowed_roles_create_and_update_correctly(client, payload, refs, headers_for_role, role):
     headers = headers_for_role(role)
+    catalogue = [item(refs["p1"], 2, 25.0), item(refs["p2"], 3, 25.0)]
 
-    created = client.post(BASE_URL, json=payload(), headers=headers)
-    assert created.status_code == 201
-    assert created.json()["data"]["total_amount"] == 56.48
+    created = client.post(BASE_URL, json=payload(items=catalogue), headers=headers)
+    assert created.status_code == 201, created.text
+    assert created.json()["data"]["total_amount"] == 125.0
 
     updated = client.put(
         f"{BASE_URL}/{created.json()['data']['id']}",
-        json=payload(items=[item(refs["p1"], 10, 2.5)]),
+        json=payload(items=[item(refs["p1"], 10, 25.0)]),
         headers=headers,
     )
-    assert updated.status_code == 200
-    assert updated.json()["data"]["total_amount"] == 25.0
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["data"]["total_amount"] == 250.0
+
+
+# --------------------------------------------------------------------------- #
+# Server-side pricing (Day 29)
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize("role", ["ADMIN", "MANAGER"])
+def test_managers_and_admins_can_agree_any_price(client, payload, refs, headers_for_role, role):
+    response = client.post(BASE_URL, json=payload(items=[item(refs["p1"], 2, 19.99)]), headers=headers_for_role(role))
+
+    assert response.status_code == 201, response.text
+    assert response.json()["data"]["total_amount"] == 39.98
+
+
+def test_sales_cannot_create_an_order_below_the_catalogue_price(client, payload, refs, headers_for_role, db):
+    response = client.post(BASE_URL, json=payload(items=[item(refs["p1"], 2, 0.01)]), headers=headers_for_role("SALES"))
+
+    assert response.status_code == 422
+    assert "catalogue price 25.00" in response.json()["detail"]
+    assert "PRD-001" in response.json()["detail"]
+    assert counts(db) == (0, 0)
+
+
+def test_sales_cannot_change_a_price_when_updating(client, create, payload, refs, headers_for_role, db):
+    existing = create(items=[item(refs["p1"], 2, 25.0)])
+
+    response = client.put(
+        f"{BASE_URL}/{existing['id']}", json=payload(items=[item(refs["p1"], 2, 30.0)]), headers=headers_for_role("SALES")
+    )
+
+    assert response.status_code == 422
+    assert stored(db, existing["id"]).total_amount == Decimal("50.00")
+
+
+def test_sales_may_keep_a_price_already_agreed_on_the_order(client, create, payload, refs, headers_for_role, db):
+    # A manager agreed a discount; the catalogue price is 25.00.
+    existing = create(items=[item(refs["p1"], 2, 19.99)])
+
+    response = client.put(
+        f"{BASE_URL}/{existing['id']}",
+        json=payload(items=[item(refs["p1"], 5, 19.99)], notes="Customer wants more"),
+        headers=headers_for_role("SALES"),
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["total_amount"] == 99.95
+
+
+def test_sales_uses_the_new_catalogue_price_after_a_price_change(client, create, payload, refs, headers_for_role, db):
+    existing = create(items=[item(refs["p1"], 1, 25.0)])
+    refs["p1"].unit_price = Decimal("27.50")
+    db.commit()
+
+    # 25.00 is kept from the order, 27.50 is the new catalogue price.
+    for price, expected in ((26.0, 422), (25.0, 200), (27.5, 200)):
+        response = client.put(
+            f"{BASE_URL}/{existing['id']}", json=payload(items=[item(refs["p1"], 1, price)]), headers=headers_for_role("SALES")
+        )
+        assert response.status_code == expected, (price, response.text)

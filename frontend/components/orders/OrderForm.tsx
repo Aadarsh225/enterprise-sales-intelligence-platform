@@ -47,6 +47,12 @@ interface OrderFormProps {
   products: Product[];
   /** When given, a salesperson can be chosen; otherwise the field is hidden and left unchanged. */
   employees?: Employee[];
+  /**
+   * Sales staff must use the catalogue price (the API enforces this): the price
+   * follows the chosen product and cannot be typed. A price already stored on
+   * the order is kept.
+   */
+  priceLocked?: boolean;
   onSubmit: (input: OrderInput) => Promise<void>;
   onClose: () => void;
 }
@@ -58,7 +64,7 @@ function pickAddress(addresses: CustomerAddress[], type: AddressType): string | 
   return chosen ? formatAddress(chosen) : null;
 }
 
-export default function OrderForm({ order, customers, products, employees, onSubmit, onClose }: OrderFormProps) {
+export default function OrderForm({ order, customers, products, employees, priceLocked = false, onSubmit, onClose }: OrderFormProps) {
   const editing = Boolean(order);
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const customerIds = useMemo(() => new Set(customers.map((c) => c.id)), [customers]);
@@ -132,8 +138,9 @@ export default function OrderForm({ order, customers, products, employees, onSub
     const current = items.find((i) => i.key === key);
     updateItem(key, {
       product_id: productId,
-      // Default the agreed price to the catalogue price; it can still be changed.
-      unit_price: product && !current?.unit_price ? product.unit_price.toFixed(2) : (current?.unit_price ?? ""),
+      // Default the agreed price to the catalogue price; managers can still change it.
+      unit_price:
+        product && (priceLocked || !current?.unit_price) ? product.unit_price.toFixed(2) : (current?.unit_price ?? ""),
     });
   };
 
@@ -346,6 +353,8 @@ export default function OrderForm({ order, customers, products, employees, onSub
                       value={item.unit_price}
                       onChange={(e) => updateItem(item.key, { unit_price: e.target.value })}
                       disabled={submitting}
+                      readOnly={priceLocked}
+                      title={priceLocked ? "Catalogue price. Only a manager or administrator can agree a different price." : undefined}
                       aria-invalid={Boolean(line.unit_price)}
                       aria-describedby={`item-${item.key}-price-msg`}
                       className={inputClass(Boolean(line.unit_price))}

@@ -39,7 +39,9 @@ type Dialog =
 
 function Orders() {
   const toast = useToast();
-  const { can } = useAuth();
+  const { can, user } = useAuth();
+  // Only managers and administrators may agree a price other than the catalogue price.
+  const priceLocked = !user?.roles.some((role) => role === "ADMIN" || role === "MANAGER");
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -253,7 +255,14 @@ function Orders() {
       </div>
 
       {dialog.kind === "create" && customers.data && products.data && (
-        <OrderForm customers={customers.data} products={products.data} employees={employees.data} onSubmit={create} onClose={close} />
+        <OrderForm
+          customers={customers.data}
+          products={products.data}
+          employees={employees.data}
+          priceLocked={priceLocked}
+          onSubmit={create}
+          onClose={close}
+        />
       )}
       {dialog.kind === "edit" && customers.data && products.data && (
         <OrderForm
@@ -261,6 +270,7 @@ function Orders() {
           customers={customers.data}
           products={products.data}
           employees={employees.data}
+          priceLocked={priceLocked}
           onSubmit={update(dialog.order.id)}
           onClose={close}
         />
