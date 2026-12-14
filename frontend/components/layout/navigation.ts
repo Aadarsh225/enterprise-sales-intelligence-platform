@@ -18,6 +18,7 @@ import {
   ShoppingCart,
   Users,
   UsersRound,
+  UserCog,
   type LucideIcon,
 } from "lucide-react";
 
@@ -51,6 +52,7 @@ export const workspaceNavigation: NavItem[] = [
 
 export const preferenceNavigation: NavItem[] = [
   { name: "Settings", href: "/settings", icon: Settings, description: "Account and access" },
+  { name: "Users", href: "/users", icon: UserCog, description: "Accounts, roles and access", roles: ["ADMIN"] },
   { name: "Audit log", href: "/audit", icon: History, description: "Who changed what, and when", roles: ["ADMIN"] },
   { name: "System status", href: "/system", icon: Activity, description: "API health and request metrics", roles: ["ADMIN"] },
 ];

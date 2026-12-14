@@ -289,7 +289,15 @@ export interface SalesTargetInput {
   target_period: string;
   target_amount: string;
 }
-export type AuditAction = "CREATE" | "UPDATE" | "DELETE" | "LOGIN" | "LOGIN_FAILED";
+export type AuditAction =
+  | "CREATE"
+  | "UPDATE"
+  | "DELETE"
+  | "LOGIN"
+  | "LOGIN_FAILED"
+  | "LOGOUT"
+  | "ROLE_ASSIGNED"
+  | "ROLE_REVOKED";
 
 /** Column values recorded for a change; money is stored as a string. */
 export type AuditValues = Record<string, unknown>;
@@ -322,6 +330,37 @@ export interface AuditLogQuery {
   action?: AuditAction;
   limit?: number;
   offset?: number;
+}
+
+/** A sign-in account, as administrators see it (Day 29). */
+export interface UserAccount {
+  id: UUID;
+  first_name: string;
+  last_name: string;
+  email: string;
+  is_active: boolean;
+  /** Active role names, sorted. */
+  roles: string[];
+  created_at: string;
+}
+
+export interface RoleInfo {
+  name: string;
+  description: string | null;
+}
+
+export interface UserQuery {
+  search?: string;
+  /** A role name, or NONE for accounts without a role. */
+  role?: string;
+  is_active?: boolean;
+  limit?: number;
+  offset?: number;
+}
+
+export interface RolesChange extends UserAccount {
+  assigned: string[];
+  revoked: string[];
 }
 
 /** One page of a list endpoint called with `limit` (added Day 18). */

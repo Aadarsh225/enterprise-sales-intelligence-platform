@@ -32,6 +32,9 @@ const ACTION_LABELS: Record<AuditAction, string> = {
   DELETE: "Deleted",
   LOGIN: "Signed in",
   LOGIN_FAILED: "Sign-in failed",
+  LOGOUT: "Signed out",
+  ROLE_ASSIGNED: "Role assigned",
+  ROLE_REVOKED: "Role removed",
 };
 
 const ACTION_STYLES: Record<AuditAction, string> = {
@@ -40,6 +43,9 @@ const ACTION_STYLES: Record<AuditAction, string> = {
   DELETE: "bg-red-50 text-red-700",
   LOGIN: "bg-slate-100 text-slate-700",
   LOGIN_FAILED: "bg-amber-50 text-amber-700",
+  LOGOUT: "bg-slate-100 text-slate-700",
+  ROLE_ASSIGNED: "bg-violet-50 text-violet-700",
+  ROLE_REVOKED: "bg-violet-50 text-violet-700",
 };
 
 const selectClass = "rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700";
