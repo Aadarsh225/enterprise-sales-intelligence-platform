@@ -1,0 +1,148 @@
+"""Day 31 analytics: sales by region, cohort retention and inventory turnover.
+
+Orders are written directly with exact timestamps and every request names its
+period, so results do not depend on today's date.
+"""
+import uuid
+from datetime import datetime, timezone
+from decimal import Decimal
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.config import settings
+from app.main import app
+from app.models import CustomerAddress, Order, OrderItem
+
+API = settings.API_V1_PREFIX
+client = TestClient(app)
+UTC = timezone.utc
+MARCH = {"date_from": "2026-03-01", "date_to": "2026-03-31"}
+
+
+def at(text: str) -> datetime:
+    return datetime.fromisoformat(text).replace(tzinfo=UTC)
+
+
+@pytest.fixture
+def add_order(db):
+    def _add(customer, when: str, total: str, status: str = "DELIVERED", items=()) -> Order:
+        order = Order(
+            order_number=f"T-{uuid.uuid4().hex[:10]}",
+            customer_id=customer.id,
+            order_status=status,
+            order_date=at(when),
+            subtotal=Decimal(total),
+            total_amount=Decimal(total),
+        )
+        for position, (product, quantity) in enumerate(items, start=1):
+            order.items.append(
+                OrderItem(product_id=product.id, position=position, quantity=quantity, unit_price=Decimal(total) / quantity, line_total=Decimal(total))
+            )
+        db.add(order)
+        db.commit()
+        return order
+
+    return _add
+
+
+@pytest.fixture
+def add_address(db):
+    def _add(customer, country: str, city: str = "Springfield", state: str | None = None, address_type: str = "SHIPPING", is_default: bool = False):
+        address = CustomerAddress(
+            customer_id=customer.id,
+            address_type=address_type,
+            address_line_1="1 Main Street",
+            city=city,
+            state_province=state,
+            country=country,
+            is_default=is_default,
+        )
+        db.add(address)
+        db.commit()
+        return address
+
+    return _add
+
+
+def get(path: str, headers, status: int = 200, **params):
+    response = client.get(f"{API}/analytics/{path}", params=params, headers=headers)
+    assert response.status_code == status, response.text
+    return response.json().get("data") if status == 200 else response.json()
+
+
+# --------------------------------------------------------------------------- #
+# Sales by region
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize("role", ["ADMIN", "MANAGER", "SALES", "ANALYST"])
+def test_every_role_can_read_regions(headers_for_role, role):
+    assert get("regions", headers_for_role(role), **MARCH)["regions"] == []
+
+
+def test_regions_require_a_role(no_role_headers):
+    get("regions", no_role_headers, status=403, **MARCH)
+
+
+def test_regions_group_order_value_by_country(admin_headers, make_customer, add_address, add_order):
+    india, india2, usa, nowhere = (make_customer() for _ in range(4))
+    add_address(india, "India", "Bhubaneswar", "Odisha")
+    add_address(india2, " india ", "Mumbai", "Maharashtra")
+    add_address(usa, "USA", "Austin", "Texas")
+    add_order(india, "2026-03-02T10:00:00", "100.00")
+    add_order(india2, "2026-03-03T10:00:00", "50.00")
+    add_order(usa, "2026-03-04T10:00:00", "300.00")
+    add_order(nowhere, "2026-03-05T10:00:00", "25.00")
+    add_order(usa, "2026-03-06T10:00:00", "999.00", status="CANCELLED")
+    add_order(india, "2026-04-01T00:00:00", "999.00")  # outside the period
+
+    data = get("regions", admin_headers, **MARCH)
+
+    assert data["level"] == "country"
+    assert data["period"]["days"] == 31
+    rows = [(r["country"], r["orders"], r["customers"], r["order_value"], r["share_percent"]) for r in data["regions"]]
+    assert rows == [
+        ("USA", 1, 1, 300.0, 63.2),
+        ("India", 2, 2, 150.0, 31.6),  # " india " counts as India
+        ("Unknown", 1, 1, 25.0, 5.3),
+    ]
+
+
+def test_region_uses_the_preferred_address(admin_headers, make_customer, add_address, add_order):
+    customer = make_customer()
+    add_address(customer, "Germany", address_type="BILLING")
+    add_address(customer, "France", address_type="SHIPPING")
+    add_address(customer, "Spain", address_type="OFFICE", is_default=True)
+    add_order(customer, "2026-03-10T10:00:00", "10.00")
+
+    assert [r["country"] for r in get("regions", admin_headers, **MARCH)["regions"]] == ["Spain"]
+
+    add_address(customer, "Italy", address_type="SHIPPING", is_default=True)
+    assert [r["country"] for r in get("regions", admin_headers, **MARCH)["regions"]] == ["Italy"]
+
+
+def test_regions_by_state_and_city(admin_headers, make_customer, add_address, add_order):
+    a, b, c = make_customer(), make_customer(), make_customer()
+    add_address(a, "India", "Bhubaneswar", "Odisha")
+    add_address(b, "India", "Cuttack", "Odisha")
+    add_address(c, "India", "Mumbai", "Maharashtra")
+    for customer, total in ((a, "10.00"), (b, "20.00"), (c, "5.00")):
+        add_order(customer, "2026-03-10T10:00:00", total)
+
+    states = get("regions", admin_headers, level="state", **MARCH)["regions"]
+    cities = get("regions", admin_headers, level="city", **MARCH)["regions"]
+
+    assert [(r["country"], r["state"], r["order_value"]) for r in states] == [("India", "Odisha", 30.0), ("India", "Maharashtra", 5.0)]
+    assert [(r["state"], r["city"], r["order_value"]) for r in cities] == [
+        ("Odisha", "Cuttack", 20.0),
+        ("Odisha", "Bhubaneswar", 10.0),
+        ("Maharashtra", "Mumbai", 5.0),
+    ]
+
+
+@pytest.mark.parametrize(
+    "params",
+    [{"level": "planet"}, {"date_from": "2026-03-10", "date_to": "2026-03-01"}, {"date_from": "not-a-date"}],
+)
+def test_invalid_region_requests_return_422(admin_headers, params):
+    get("regions", admin_headers, status=422, **params)

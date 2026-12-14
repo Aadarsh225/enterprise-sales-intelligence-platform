@@ -15,7 +15,7 @@ from app.api.listing import PageParams, page_list, page_params
 from app.core.permissions import require_role
 from app.db.session import get_db
 from app.schemas.common import APIResponse
-from app.services import analytics, rfm
+from app.services import analytics, regions, rfm
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
@@ -105,6 +105,19 @@ def get_salespeople(
 ):
     start, end = analytics.resolve_period(date_from, date_to)
     return APIResponse(message="Salesperson breakdown generated", data=analytics.by_salesperson(db, start, end))
+
+
+@router.get("/regions", response_model=APIResponse)
+def get_regions(
+    date_from: date | None = DateFrom,
+    date_to: date | None = DateTo,
+    level: Literal[regions.LEVELS] = Query(default="country", description="Group by country, state or city"),
+    current_user: dict = Depends(readers),
+    db: Session = Depends(get_db),
+):
+    """Order value by the customer's region (added Day 31); see app/services/regions.py."""
+    start, end = analytics.resolve_period(date_from, date_to)
+    return APIResponse(message="Regional breakdown generated", data=regions.by_region(db, start, end, level))
 
 
 @router.get("/rfm/segments", response_model=APIResponse)
