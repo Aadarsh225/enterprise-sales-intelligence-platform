@@ -138,6 +138,17 @@ export async function launch() {
       const c = cookies.find((x) => x.name === "nexasales_session");
       return c ? { httpOnly: c.httpOnly, sameSite: c.sameSite, secure: c.secure } : null;
     },
+    // Any cookie of the web app, with its flags (Day 30).
+    async cookie(name) {
+      const { cookies } = await send("Network.getCookies", { urls: [BASE] });
+      return cookies.find((x) => x.name === name) ?? null;
+    },
+    async deleteCookie(name) {
+      await send("Network.deleteCookies", { name, url: BASE });
+    },
+    async setCookie(name, value) {
+      await send("Network.setCookie", { name, value, url: BASE, path: "/", httpOnly: true, sameSite: "Strict" });
+    },
     async jsCanSeeCookie() {
       return b.eval("document.cookie.includes('nexasales_session')");
     },
