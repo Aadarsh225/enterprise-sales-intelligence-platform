@@ -43,6 +43,8 @@ EXPECTED_TABLES = {
     "audit_logs",
     # Added Day 19: CSV import runs.
     "import_batches",
+    # Added Day 30: sign-in sessions.
+    "refresh_tokens",
 }
 
 

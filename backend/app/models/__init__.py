@@ -8,6 +8,7 @@ from app.models.inventory import DEFAULT_LOCATION_CODE, Inventory, InventoryTran
 from app.models.organization import Department, Employee, SalesTarget
 from app.models.products import Category, Product, Supplier
 from app.models.sales import Order, OrderItem, Payment, order_number_seq
+from app.models.sessions import RefreshToken
 
 __all__ = [
     "AuditLog",
@@ -25,6 +26,7 @@ __all__ = [
     "Payment",
     "Permission",
     "Product",
+    "RefreshToken",
     "Role",
     "RolePermission",
     "SalesTarget",

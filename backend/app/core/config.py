@@ -19,6 +19,12 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    # A sign-in session lasts this long; refreshing never extends it.
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    # A replaced refresh token presented again within this many seconds (two
+    # browser requests refreshing at once) gets a new access token only.
+    # Later, it is treated as theft and the whole session is revoked.
+    REFRESH_TOKEN_REUSE_GRACE_SECONDS: int = 30
 
     # Logging. LOG_LEVEL empty means DEBUG when DEBUG is on, else INFO.
     # LOG_FORMAT: "text" for a terminal, "json" for log collectors.
