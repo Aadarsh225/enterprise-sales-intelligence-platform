@@ -594,6 +594,80 @@ export interface SalespersonSales {
   share_percent: number;
 }
 
+/** Sales by the customer's region (Day 31). */
+export type RegionLevel = "country" | "state" | "city";
+
+export interface RegionSales {
+  country: string;
+  state?: string | null;
+  city?: string | null;
+  orders: number;
+  customers: number;
+  order_value: number;
+  share_percent: number;
+}
+
+export interface RegionReport {
+  period: SalesSummary["period"];
+  level: RegionLevel;
+  regions: RegionSales[];
+}
+
+/** Monthly customer cohorts (Day 31). Months are YYYY-MM in UTC. */
+export interface CohortMonth {
+  offset: number;
+  month: string;
+  customers: number;
+  /** Null when the cohort has no customers. */
+  retention_percent: number | null;
+  order_value: number;
+}
+
+export interface Cohort {
+  cohort: string;
+  customers: number;
+  months: CohortMonth[];
+}
+
+export interface CohortReport {
+  month_from: string;
+  month_to: string;
+  new_customers: number;
+  cohorts: Cohort[];
+  average: { offset: number; retention_percent: number; cohorts_customers: number }[];
+}
+
+/** Inventory turnover per product from the stock ledger (Day 31). */
+export interface ProductTurnover {
+  product_id: UUID;
+  product_code: string;
+  name: string;
+  is_active: boolean;
+  opening_stock: number;
+  closing_stock: number;
+  average_stock: number;
+  units_sold: number;
+  /** Null when there was no stock to turn over. */
+  turnover: number | null;
+  /** Null when nothing was sold. */
+  days_of_inventory: number | null;
+  cost_of_units_sold: number;
+}
+
+export interface TurnoverReport {
+  period: SalesSummary["period"];
+  summary: {
+    products: number;
+    units_sold: number;
+    cost_of_units_sold: number;
+    average_stock_value: number;
+    turnover: number | null;
+    days_of_inventory: number | null;
+    not_selling: number;
+  };
+  products: ProductTurnover[];
+}
+
 export type RfmSegment =
   | "Champions"
   | "Loyal customers"

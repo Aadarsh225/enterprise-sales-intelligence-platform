@@ -3,6 +3,9 @@ import { queryString } from "./query";
 import type {
   AnalyticsQuery,
   CategorySales,
+  CohortReport,
+  RegionLevel,
+  RegionReport,
   RfmCustomerPage,
   RfmQuery,
   RfmSegments,
@@ -13,6 +16,7 @@ import type {
   TopCustomer,
   TopProduct,
   TrendGranularity,
+  TurnoverReport,
 } from "./types";
 
 type Ranked<K extends string, T> = { period: SalesSummary["period"] } & Record<K, T[]>;
@@ -34,4 +38,10 @@ export const analyticsApi = {
   /** One page of scored customers, highest spend first. */
   rfm: (query: RfmQuery, signal?: AbortSignal) => api.get<RfmCustomerPage>(`/analytics/rfm${queryString(query)}`, signal),
   segments: (query: { as_of?: string }, signal?: AbortSignal) => api.get<RfmSegments>(`/analytics/rfm/segments${queryString(query)}`, signal),
+  regions: (query: AnalyticsQuery & { level?: RegionLevel }, signal?: AbortSignal) =>
+    api.get<RegionReport>(`/analytics/regions${queryString(query)}`, signal),
+  cohorts: (query: { months?: number; month_to?: string }, signal?: AbortSignal) =>
+    api.get<CohortReport>(`/analytics/cohorts${queryString(query)}`, signal),
+  inventoryTurnover: (query: AnalyticsQuery & { sort?: "fastest" | "slowest" }, signal?: AbortSignal) =>
+    api.get<TurnoverReport>(`/analytics/inventory-turnover${queryString(query)}`, signal),
 };
