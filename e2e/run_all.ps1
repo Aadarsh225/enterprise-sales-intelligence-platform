@@ -22,6 +22,7 @@ $suites = @(
     @{ Name = "system"; Command = { node (Join-Path $here "check_system.mjs") } },
     @{ Name = "security"; Command = { node (Join-Path $here "check_security.mjs") } },
     @{ Name = "register"; Command = { node (Join-Path $here "check_register.mjs") } },
+    @{ Name = "users"; Command = { node (Join-Path $here "check_users.mjs") } },
     @{ Name = "rbac"; Command = { node (Join-Path $here "check_rbac.mjs") } },
     @{ Name = "ux"; Command = { node (Join-Path $here "check_ux.mjs") } }
 )
