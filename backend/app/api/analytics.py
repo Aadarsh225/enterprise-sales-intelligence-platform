@@ -15,7 +15,7 @@ from app.api.listing import PageParams, page_list, page_params
 from app.core.permissions import require_role
 from app.db.session import get_db
 from app.schemas.common import APIResponse
-from app.services import analytics, regions, rfm
+from app.services import analytics, cohorts, regions, rfm
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
@@ -118,6 +118,19 @@ def get_regions(
     """Order value by the customer's region (added Day 31); see app/services/regions.py."""
     start, end = analytics.resolve_period(date_from, date_to)
     return APIResponse(message="Regional breakdown generated", data=regions.by_region(db, start, end, level))
+
+
+@router.get("/cohorts", response_model=APIResponse)
+def get_cohorts(
+    months: int = Query(default=cohorts.DEFAULT_MONTHS, ge=1, le=cohorts.MAX_MONTHS, description="Number of monthly cohorts"),
+    month_to: str | None = Query(
+        default=None, pattern=r"^\d{4}-\d{2}$", description="Last month of the report (YYYY-MM, UTC). Default: this month"
+    ),
+    current_user: dict = Depends(readers),
+    db: Session = Depends(get_db),
+):
+    """Monthly customer cohorts and their retention (added Day 31); see app/services/cohorts.py."""
+    return APIResponse(message="Cohort retention generated", data=cohorts.retention(db, months, month_to))
 
 
 @router.get("/rfm/segments", response_model=APIResponse)

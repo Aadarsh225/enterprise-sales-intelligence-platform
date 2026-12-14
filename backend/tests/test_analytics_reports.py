@@ -146,3 +146,86 @@ def test_regions_by_state_and_city(admin_headers, make_customer, add_address, ad
 )
 def test_invalid_region_requests_return_422(admin_headers, params):
     get("regions", admin_headers, status=422, **params)
+
+
+# --------------------------------------------------------------------------- #
+# Cohort retention
+# --------------------------------------------------------------------------- #
+
+def cells(cohort: dict) -> list[tuple]:
+    return [(m["month"], m["customers"], m["retention_percent"]) for m in cohort["months"]]
+
+
+def test_cohorts_track_customers_from_their_first_month(admin_headers, make_customer, add_order):
+    a, b, c, d = (make_customer() for _ in range(4))
+    # January cohort: a, b. a comes back in February and March; b in March only.
+    add_order(a, "2026-01-05T10:00:00", "10.00")
+    add_order(a, "2026-02-07T10:00:00", "10.00")
+    add_order(a, "2026-03-01T00:00:00", "10.00")
+    add_order(b, "2026-01-31T23:59:59", "20.00")
+    add_order(b, "2026-03-15T10:00:00", "20.00")
+    # February cohort: c (its cancelled January order does not count), returns in March.
+    add_order(c, "2026-01-10T10:00:00", "99.00", status="CANCELLED")
+    add_order(c, "2026-02-10T10:00:00", "5.00")
+    add_order(c, "2026-03-10T10:00:00", "5.00")
+    # An order after the report is ignored.
+    add_order(d, "2026-04-02T10:00:00", "5.00")
+
+    data = get("cohorts", admin_headers, months=3, month_to="2026-03")
+
+    assert (data["month_from"], data["month_to"], data["new_customers"]) == ("2026-01", "2026-03", 3)
+    january, february, march = data["cohorts"]
+    assert (january["cohort"], january["customers"]) == ("2026-01", 2)
+    assert cells(january) == [("2026-01", 2, 100.0), ("2026-02", 1, 50.0), ("2026-03", 2, 100.0)]
+    assert [m["order_value"] for m in january["months"]] == [30.0, 10.0, 30.0]
+    assert (february["cohort"], february["customers"]) == ("2026-02", 1)
+    assert cells(february) == [("2026-02", 1, 100.0), ("2026-03", 1, 100.0)]
+    assert (march["customers"], cells(march)) == (0, [("2026-03", 0, None)])
+    # Averages weight cohorts by size: offset 1 is (1 + 1) / (2 + 1).
+    assert [(a["offset"], a["retention_percent"], a["cohorts_customers"]) for a in data["average"]] == [
+        (0, 100.0, 3),
+        (1, 66.7, 3),
+        (2, 100.0, 2),
+    ]
+
+
+def test_customers_who_started_before_the_report_are_left_out(admin_headers, make_customer, add_order):
+    old = make_customer()
+    add_order(old, "2025-12-20T10:00:00", "10.00")
+    add_order(old, "2026-01-20T10:00:00", "10.00")
+
+    data = get("cohorts", admin_headers, months=1, month_to="2026-01")
+
+    assert data["new_customers"] == 0
+    assert cells(data["cohorts"][0]) == [("2026-01", 0, None)]
+    assert data["average"] == []
+
+
+def test_cohort_months_use_utc(admin_headers, make_customer, add_order):
+    customer = make_customer()
+    add_order(customer, "2026-01-31T23:30:00", "10.00")  # still January in UTC
+
+    data = get("cohorts", admin_headers, months=2, month_to="2026-02")
+
+    assert [c["customers"] for c in data["cohorts"]] == [1, 0]
+
+
+def test_cohorts_default_to_twelve_months_ending_this_month(admin_headers):
+    data = get("cohorts", admin_headers)
+
+    assert len(data["cohorts"]) == 12
+    assert data["cohorts"][-1]["cohort"] == data["month_to"]
+    assert len(data["cohorts"][0]["months"]) == 12
+
+
+@pytest.mark.parametrize("role", ["ADMIN", "MANAGER", "SALES", "ANALYST"])
+def test_every_role_can_read_cohorts(headers_for_role, role):
+    get("cohorts", headers_for_role(role), months=1)
+
+
+@pytest.mark.parametrize(
+    "params",
+    [{"months": 0}, {"months": 37}, {"month_to": "2026-13"}, {"month_to": "2026-1"}, {"month_to": "March"}],
+)
+def test_invalid_cohort_requests_return_422(admin_headers, params):
+    get("cohorts", admin_headers, status=422, **params)
