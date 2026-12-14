@@ -2629,3 +2629,53 @@ Keep people signed in for a working week without long-lived access tokens. Until
 Day 30 completed. Azure deployment (Day 26) is still postponed. Remaining audit items:
 - region, cohort and turnover analytics, and reports;
 - Excel ingestion and customer clustering.
+
+## Day 31 – Region, Cohort and Turnover Analytics, and Reports
+
+### Objective
+
+Cover the analytics the requirements list but the platform didn't have yet: sales by region, cohort analysis and inventory turnover. Also add a Reports view that people can download or print.
+
+### Work Completed
+
+1. **Sales by region (`GET /analytics/regions`).**
+   - Non-cancelled order value, orders and customers by country, state or city.
+   - Orders store their delivery address as free text, so each customer's region comes from their address book: the default shipping address first, then any default, any shipping address, then the oldest.
+   - Customers without an address are reported as Unknown. Place names are grouped ignoring case and spaces.
+2. **Cohort retention (`GET /analytics/cohorts`).**
+   - Customers are grouped by the UTC month of their first non-cancelled order.
+   - Each later month shows active customers, retention % and order value.
+   - A size-weighted average row covers each month offset.
+   - Options: `months` 1–36 and `month_to`.
+3. **Inventory turnover (`GET /analytics/inventory-turnover`).**
+   - Opening and closing stock are reconstructed from the inventory ledger.
+   - Units sold are order sales net of order returns.
+   - Reports average stock, turnover and days of inventory; value figures use the current cost price.
+   - Defaults to 90 days; sort slowest or fastest first.
+4. **Reports page (`/reports`, every role).**
+   - Reports: the three new ones plus sales by product, customer, category and salesperson.
+   - Each table has a note defining its figures.
+   - CSV download: raw numbers, UTF-8 with BOM, and text that a spreadsheet would run as a formula is prefixed with `'`.
+   - Print view without the app navigation.
+   - Cohort retention is shaded on a single blue scale, with the percentage in every cell.
+   - Fixed during testing: after switching reports, the previous report's rows could briefly show under the new title (and be downloaded). Each table is now tied to the selection it was built for.
+5. **E2E.** New `e2e/check_reports.mjs`, so `run_all.ps1` now runs 22 suites.
+6. **Docs.** `analytics.md` (definitions for all three), `frontend-integration.md` and `README.md`.
+
+### Test Results
+
+- Backend: full suite 1197 passed, 1 skipped (run alone). 34 new tests in `tests/test_analytics_reports.py` cover:
+  - region grouping, address choice and levels;
+  - cohort offsets, UTC months and weighted averages;
+  - turnover from the ledger, including returns, damage and sold-out stock;
+  - sorting, defaults, roles and validation.
+- E2E: all 22 suites passed (944 checks). The new reports suite passed 34/34.
+- Frontend type check, lint and production build are clean.
+
+### Database Notes
+
+- No schema changes. Everything is computed from existing orders, addresses and the inventory ledger. `nexasales_db` was not touched.
+
+### Status
+
+Day 31 completed. Azure deployment (Day 26) is still postponed. Remaining audit item: Excel ingestion and customer clustering.
