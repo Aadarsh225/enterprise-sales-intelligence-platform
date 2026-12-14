@@ -2511,3 +2511,65 @@ Let people create accounts and let an administrator reset a forgotten password. 
 ### Status
 
 Day 28 completed. Azure deployment (Day 26) is postponed until the subscription has credit again.
+
+## Day 29 – User Administration and Audit Gaps
+
+### Objective
+
+Close gaps found by the roadmap audit:
+- roles could only be managed from the server command line;
+- role changes and sign-outs were missing from the audit log;
+- order prices were whatever the client sent.
+
+### Work Completed
+
+1. **User management API (`/users`, ADMIN only).**
+   - List accounts with search, a role filter (including `NONE`), a status filter and paging.
+   - Read one account, and list the active roles.
+   - Replace a user's roles: `PUT /users/{id}/roles` returns what was assigned and revoked.
+   - Activate or deactivate an account: `PUT /users/{id}/status`.
+   - Rules that protect administrator access, enforced in one service (`app/services/user_admin.py`):
+     - you can't remove your own ADMIN role or deactivate yourself;
+     - the last active administrator can't lose ADMIN or be deactivated.
+2. **Audited role changes.**
+   - New audit actions `ROLE_ASSIGNED` and `ROLE_REVOKED` record the account, the role and `via` (`api` or `cli`).
+   - `assign-role` and `revoke-role` now use the same service. Their messages are unchanged, and they also refuse to remove the last active administrator.
+3. **Audited sign-outs.**
+   - New `POST /auth/logout` records `LOGOUT`.
+   - The web app's logout route calls it with the session token (best effort), then deletes the cookie.
+   - Tokens stay stateless.
+4. **Server-side order pricing.**
+   - SALES must use the product's catalogue price. When editing an order, they may also keep a price already stored on that order for the same product.
+   - MANAGER and ADMIN may agree any price.
+   - Other prices get a 422 that names the product and its catalogue price.
+   - The order form makes the price read-only for sales staff.
+   - The request contract is unchanged.
+   - This rule was chosen without an explicit decision and is easy to change: it lives in `PRICE_OVERRIDE_ROLES` and `_check_prices` in `app/api/orders.py`.
+5. **Users page (`/users`).**
+   - Admin navigation only.
+   - Search and filters; edit roles with checkboxes; activate or deactivate with a confirmation.
+   - Your own row is marked and can't be deactivated.
+   - The audit page shows the three new actions.
+6. **E2E.** New `e2e/check_users.mjs`, so `run_all.ps1` now runs 20 suites.
+7. **Docs.** `security.md`, `frontend-integration.md`, `database-setup.md` and `README.md`.
+
+### Test Results
+
+- Backend: full suite 1125 passed, 1 skipped (run alone). New tests cover:
+  - the users API: access, filters, audited role changes, self and last-admin protection, and deactivation;
+  - CLI role auditing;
+  - logout auditing;
+  - the pricing rule.
+- E2E: all 20 suites passed (928 checks). The new users suite passed 38/38.
+- Frontend type check, lint and production build are clean.
+
+### Database Notes
+
+- No schema changes; the new audit actions use the existing `action` column. Tests ran only against the test and E2E databases, and `nexasales_db` was not touched.
+
+### Status
+
+Day 29 completed. Azure deployment (Day 26) is still postponed. Remaining audit items:
+- refresh tokens;
+- region, cohort and turnover analytics, and reports;
+- Excel ingestion and customer clustering.
