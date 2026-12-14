@@ -24,7 +24,7 @@ from app.core.permissions import get_user_role_names
 from app.core.security import hash_password
 from app.db.session import SessionLocal
 from app.models.identity import Role, User
-from app.services import user_admin
+from app.services import refresh_tokens, user_admin
 
 
 def _get_user(db: Session, email: str) -> User:
@@ -88,6 +88,8 @@ def set_password(db: Session, email: str, password: str) -> str:
         )
     user = _get_user(db, email)
     user.password_hash = hash_password(password)
+    # Whoever knew the old password may hold a session: end them all.
+    refresh_tokens.revoke_user(db, user.id)
     db.commit()
     note = "" if user.is_active else " The account is inactive, so it still cannot sign in."
     return f"Password updated for {email}.{note}"

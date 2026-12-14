@@ -1,4 +1,6 @@
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -15,8 +17,8 @@ from app.core.security import (
 from app.db.session import get_db
 from app.models.identity import User
 from app.schemas.common import APIResponse
-from app.schemas.user import UserLogin, UserRegister
-from app.services import login_throttle
+from app.schemas.user import LogoutRequest, RefreshRequest, UserLogin, UserRegister
+from app.services import login_throttle, refresh_tokens
 from app.services.audit import (
     ACTION_LOGIN,
     ACTION_LOGIN_FAILED,
@@ -28,6 +30,11 @@ from app.services.audit import (
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 _dummy_hash: str | None = None
+
+
+def _utc(moment: datetime) -> str:
+    """ISO 8601 in UTC, whatever time zone the database session uses."""
+    return moment.astimezone(timezone.utc).isoformat()
 
 
 def _verify_against_dummy(password: str) -> None:
@@ -155,6 +162,7 @@ def login_user(user: UserLogin, request: Request, db: Session = Depends(get_db))
         }
     )
 
+    refresh_token, refresh_expires_at = refresh_tokens.issue(db, existing_user.id, request)
     record_event(db, ACTION_LOGIN, "users", resource_id=existing_user.id)
     db.commit()
 
@@ -164,12 +172,48 @@ def login_user(user: UserLogin, request: Request, db: Session = Depends(get_db))
             "access_token": access_token,
             "token_type": "bearer",
             "user": serialize_user(existing_user),
+            # Added Day 30: exchange at POST /auth/refresh for a new access token.
+            "refresh_token": refresh_token,
+            "refresh_expires_at": _utc(refresh_expires_at),
+        },
+    )
+
+
+@router.post("/refresh", response_model=APIResponse)
+def refresh_session(body: RefreshRequest, request: Request, db: Session = Depends(get_db)):
+    """Exchange a refresh token for a new access token and a new refresh token.
+
+    The old refresh token stops working. `refresh_token` is null when the
+    same token was just exchanged by a parallel request: keep the one that
+    request returned. The session ends `refresh_expires_at` after sign-in.
+    """
+    try:
+        result = refresh_tokens.rotate(db, body.refresh_token, request)
+    except refresh_tokens.RefreshError as error:
+        # Keep the revocation and the audit record of a reused token.
+        db.commit()
+        raise HTTPException(
+            status_code=error.status,
+            detail=error.detail,
+            headers={"WWW-Authenticate": "Bearer"} if error.status == 401 else None,
+        )
+    db.commit()
+
+    access_token = create_access_token(data={"sub": str(result.user.id), "email": result.user.email})
+    return APIResponse(
+        message="Session refreshed",
+        data={
+            "access_token": access_token,
+            "token_type": "bearer",
+            "refresh_token": result.refresh_token,
+            "refresh_expires_at": _utc(result.expires_at),
         },
     )
 
 
 @router.post("/logout", response_model=APIResponse)
 def logout_user(
+    body: LogoutRequest | None = None,
     current_user: dict = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -180,6 +224,11 @@ def logout_user(
     This endpoint exists so that sign-outs appear in the audit trail.
     """
     user_id = parse_user_id(current_user["sub"])
+    if body is not None and body.refresh_token:
+        # Only the caller's own session can be ended this way.
+        row = refresh_tokens.find(db, body.refresh_token)
+        if row is not None and row.user_id == user_id:
+            refresh_tokens.revoke_family(db, row.family_id)
     record_event(db, ACTION_LOGOUT, "users", resource_id=user_id)
     db.commit()
     return APIResponse(message="Logged out")

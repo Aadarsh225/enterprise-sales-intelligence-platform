@@ -244,6 +244,7 @@ JSON_BODY_ENDPOINTS = [
     pytest.param("POST", f"{API}/orders", id="create-order"),
     pytest.param("POST", f"{API}/auth/register", id="register"),
     pytest.param("POST", f"{API}/auth/login", id="login"),
+    pytest.param("POST", f"{API}/auth/refresh", id="refresh"),
 ]
 
 
@@ -448,6 +449,7 @@ PUBLIC_OPERATIONS = {
     ("get", f"{API}/health/database"),
     ("post", f"{API}/auth/register"),
     ("post", f"{API}/auth/login"),
+    ("post", f"{API}/auth/refresh"),
 }
 
 EXPECTED_OPERATIONS = PUBLIC_OPERATIONS | {("get", f"{API}/auth/me"), ("post", f"{API}/auth/logout")} | {

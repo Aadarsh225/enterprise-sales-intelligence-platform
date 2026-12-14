@@ -103,7 +103,7 @@ def revoke_user(db: Session, user_id: uuid.UUID) -> int:
     return result.rowcount
 
 
-def _find(db: Session, token: str, lock: bool = False) -> RefreshToken | None:
+def find(db: Session, token: str, lock: bool = False) -> RefreshToken | None:
     if not token or len(token) > MAX_TOKEN_LENGTH:
         return None
     statement = select(RefreshToken).where(RefreshToken.token_hash == hash_token(token))
@@ -116,7 +116,7 @@ def _find(db: Session, token: str, lock: bool = False) -> RefreshToken | None:
 
 def revoke(db: Session, token: str) -> bool:
     """Sign-out: end the session the token belongs to. Returns False for an unknown token."""
-    row = _find(db, token)
+    row = find(db, token)
     if row is None:
         return False
     revoke_family(db, row.family_id)
@@ -125,7 +125,7 @@ def revoke(db: Session, token: str) -> bool:
 
 def rotate(db: Session, token: str, request: Request | None = None) -> Refreshed:
     """Exchange a refresh token for a new one. The caller commits, also after a RefreshError."""
-    row = _find(db, token, lock=True)
+    row = find(db, token, lock=True)
     now = _now()
     if row is None or row.revoked_at is not None or row.expires_at <= now:
         raise RefreshError(401, INVALID)

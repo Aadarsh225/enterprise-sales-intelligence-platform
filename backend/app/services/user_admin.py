@@ -17,6 +17,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.models.identity import Role, User, UserRole
+from app.services import refresh_tokens
 from app.services.audit import ACTION_ROLE_ASSIGNED, ACTION_ROLE_REVOKED, record_event
 
 ADMIN_ROLE = "ADMIN"
@@ -103,4 +104,7 @@ def set_active(db: Session, user: User, is_active: bool, actor_id: uuid.UUID | N
         if ADMIN_ROLE in role_names(db, user.id) and other_active_admins(db, user.id) == 0:
             raise _conflict("The last active administrator cannot be deactivated")
     user.is_active = is_active
+    if not is_active:
+        # A deactivated user must not be able to refresh their way back in.
+        refresh_tokens.revoke_user(db, user.id)
     return True
