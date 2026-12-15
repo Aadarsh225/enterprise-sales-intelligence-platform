@@ -479,9 +479,13 @@ export interface ImportTemplate {
   max_rows: number;
 }
 
+export type ImportFileType = "csv" | "xlsx";
+
 export interface ImportInput {
   file_name: string;
+  /** The CSV text, or the .xlsx workbook base64-encoded. */
   content: string;
+  file_type?: ImportFileType;
   dry_run: boolean;
   skip_invalid: boolean;
 }

@@ -11,14 +11,25 @@ import { useToast } from "@/components/ui/Toast";
 import { Button, FormError } from "@/components/ui/form";
 import { ApiError } from "@/lib/api/client";
 import { importsApi } from "@/lib/api/imports";
-import type { ImportResource, ImportResult, ImportStatus } from "@/lib/api/types";
+import type { ImportFileType, ImportResource, ImportResult, ImportStatus } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/format";
 import { useApiData } from "@/lib/hooks/useApiData";
 import { useSubmitLock } from "@/lib/hooks/useSubmitLock";
 
 const PAGE_SIZE = 10;
-/** Mirrors the backend limit on the file's text. */
+/** Mirrors the backend limit on the file's text (a workbook counts as its base64 text). */
 const MAX_CHARS = 2_000_000;
+const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+/** Base64 of a binary file, built in chunks so large files do not overflow the call stack. */
+function toBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let start = 0; start < bytes.length; start += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000));
+  }
+  return btoa(binary);
+}
 
 const RESOURCE_LABELS: Record<ImportResource, string> = { customers: "Customers", products: "Products" };
 
@@ -88,13 +99,13 @@ function ResultPanel({ result }: { result: ImportResult }) {
 }
 
 /**
- * Upload a CSV of customers or products: validate it first (nothing is
+ * Upload a CSV or Excel workbook of customers or products: validate it first (nothing is
  * written), then import it. Every run is kept in the history below.
  */
 function DataImport() {
   const toast = useToast();
   const [resource, setResource] = useState<ImportResource>("customers");
-  const [file, setFile] = useState<{ name: string; content: string } | null>(null);
+  const [file, setFile] = useState<{ name: string; content: string; type: ImportFileType } | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
@@ -115,13 +126,24 @@ function DataImport() {
       setFile(null);
       return;
     }
-    const content = await chosen.text();
-    if (content.length > MAX_CHARS) {
+    const name = chosen.name.toLowerCase();
+    if (name.endsWith(".xls")) {
       setFile(null);
-      setError("The file is too large (2 MB at most). Split it into smaller files.");
+      setError("Older .xls files are not supported. Save the workbook as .xlsx or CSV.");
       return;
     }
-    setFile({ name: chosen.name, content });
+    const type: ImportFileType = name.endsWith(".xlsx") ? "xlsx" : "csv";
+    const content = type === "xlsx" ? toBase64(await chosen.arrayBuffer()) : await chosen.text();
+    if (content.length > MAX_CHARS) {
+      setFile(null);
+      setError(
+        type === "xlsx"
+          ? "The workbook is too large (1.5 MB at most). Split it into smaller files."
+          : "The file is too large (2 MB at most). Split it into smaller files.",
+      );
+      return;
+    }
+    setFile({ name: chosen.name, content, type });
   };
 
   const run = async (dryRun: boolean, skipInvalid = false) => {
@@ -131,6 +153,7 @@ function DataImport() {
       const outcome = await importsApi.run(resource, {
         file_name: file.name,
         content: file.content,
+        file_type: file.type,
         dry_run: dryRun,
         skip_invalid: skipInvalid,
       });
@@ -165,7 +188,7 @@ function DataImport() {
 
   return (
     <div className="space-y-6">
-      <ListToolbar title="Data import" subtitle="Load customers and products from CSV files" onRefresh={history.reload} refreshing={history.loading} />
+      <ListToolbar title="Data import" subtitle="Load customers and products from CSV or Excel files" onRefresh={history.reload} refreshing={history.loading} />
 
       <section className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-4" aria-label="Upload">
         <div className="flex flex-wrap items-end gap-4">
@@ -188,11 +211,11 @@ function DataImport() {
             </select>
           </label>
           <label className="text-sm font-medium text-slate-700">
-            CSV file
+            CSV or Excel file
             <input
               id="import-file"
               type="file"
-              accept=".csv,text/csv"
+              accept={`.csv,text/csv,.xlsx,${XLSX_TYPE}`}
               onChange={chooseFile}
               className="mt-1 block text-sm text-slate-600 file:mr-3 file:rounded-lg file:border file:border-slate-200 file:bg-white file:px-3 file:py-2 file:text-sm"
             />
@@ -203,7 +226,7 @@ function DataImport() {
           </Button>
         </div>
         <p className="text-xs text-slate-500">
-          UTF-8 CSV with a header row, up to 5,000 rows. {HINTS[resource]}
+          UTF-8 CSV or an Excel .xlsx workbook (first sheet) with a header row, up to 5,000 rows. {HINTS[resource]}
         </p>
         <FormError message={error} />
         <div className="flex flex-wrap gap-2">
