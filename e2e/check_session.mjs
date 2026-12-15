@@ -46,6 +46,8 @@ try {
   check("page scripts cannot read the refresh cookie", !(await b.eval(`document.cookie.includes('${REFRESH}')`)));
 
   console.log("== Expired access token, page load ==");
+  // Tokens issued within the same second are identical; wait so the new one differs.
+  await sleep(1100);
   await b.deleteCookie(SESSION);
   await b.goto("/customers");
   check("page opens without signing in again", await b.waitFor("location.pathname === '/customers' && document.body.innerText.includes('Customers')", 20000));
@@ -69,11 +71,16 @@ try {
   check("forged access cookie replaced", (await b.cookie(SESSION))?.value.endsWith(".forged") === false);
 
   console.log("== Session over ==");
+  // Leave the app first: a request from the open page could otherwise refresh
+  // the session with the still-valid refresh cookie and overwrite the cookies set below.
+  await b.send("Page.navigate", { url: "about:blank" });
+  await sleep(500);
   await b.deleteCookie(SESSION);
   await b.setCookie(REFRESH, "revoked-or-unknown");
   await b.goto("/orders");
   check("redirected to sign in", await b.waitFor("location.pathname === '/login' && location.search.includes('reason=expired')", 20000));
-  check("both cookies removed", (await b.cookie(SESSION)) === null && (await b.cookie(REFRESH)) === null);
+  const left = [await b.cookie(SESSION), await b.cookie(REFRESH)].filter(Boolean).map((c) => `${c.name}=${c.value.slice(0, 12)}`);
+  check("both cookies removed", left.length === 0, left.join(" "));
 
   console.log("== Sign-out ends the session ==");
   check("signs in", await b.login("sales"));
