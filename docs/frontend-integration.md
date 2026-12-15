@@ -94,7 +94,7 @@ All identifiers are UUID strings.
 | `POST /sales-targets`, `PUT /sales-targets/{id}` | ADMIN, MANAGER | exactly one of `employee_id` or `department_id`, `target_period` (any day; stored as the month start), `target_amount` (> 0). One target per owner and month (409) |
 | `DELETE /sales-targets/{id}` | ADMIN | |
 | `GET /audit-logs` | ADMIN | the audit trail, newest first (added Day 17): `items` (`action` `CREATE`/`UPDATE`/`DELETE`/`LOGIN`/`LOGIN_FAILED`/`LOGOUT`/`ROLE_ASSIGNED`/`ROLE_REVOKED`, `resource_type` table name, `resource_id`, `old_values`, `new_values`, `user_email`, `user_name`, `ip_address`, `user_agent`), `total`, `limit`, `offset`. Filters: `resource_type`, `resource_id`, `user_id`, `action`, `created_from`, `created_to`; `limit` 1–500 (default 100), `offset`. Read-only |
-| `POST /imports/{resource}` | ADMIN, MANAGER | `resource` is `customers` or `products`. Body `{file_name, content, dry_run (default true), skip_invalid (default false)}` with the CSV text (≤ 2,000,000 characters, ≤ 5,000 rows). Returns the import batch with `status` (`VALIDATED` dry run, `IMPORTED`, `REJECTED`), row counts and `errors` (`row` is the file line). 422 for an unusable file (added Day 19) |
+| `POST /imports/{resource}` | ADMIN, MANAGER | `resource` is `customers` or `products`. Body `{file_name, content, file_type (default "csv"), dry_run (default true), skip_invalid (default false)}`. `content` is the CSV text, or with `file_type: "xlsx"` the workbook base64-encoded (Day 32). The limits are 2,000,000 characters and 5,000 rows. Returns the import batch with `status` (`VALIDATED` dry run, `IMPORTED`, `REJECTED`), row counts and `errors` (`row` is the file line). 422 for an unusable file (added Day 19) |
 | `GET /imports`, `GET /imports/{id}` | ADMIN, MANAGER | import history, newest first (`error_count` in the list, `errors` on one import); `?resource_type=` and paging |
 | `GET /imports/templates/{resource}` | ADMIN, MANAGER | the CSV columns: `required`, `optional`, `header`, `max_rows` |
 | `GET /data-quality` | ADMIN, MANAGER, ANALYST | rule checks over live data: `summary` and `checks` (`severity`, `examined`, `failing`, up to 5 `sample` records); `?entity=` filters (added Day 19). Read-only |
@@ -136,14 +136,16 @@ present, empty ones as zero), `status`, `top-products`, `top-customers`,
 like the other lists, filterable by `segment`) and `rfm/segments`. Day 31
 added `regions` (`level=country|state|city`), `cohorts` (`months`,
 `month_to=YYYY-MM`) and `inventory-turnover` (default 90 days,
-`sort=fastest|slowest`), which the Reports page (`/reports`) uses. Periods are
+`sort=fastest|slowest`), which the Reports page (`/reports`) uses. Day 32
+added k-means customer clusters in `clusters` and `clusters/customers` (`as_of`,
+optional `k`; the members list is paged and filterable by `cluster`). Periods are
 whole UTC days set by `date_from` and `date_to` (default: the last 30 days, at
 most five years); RFM takes an `as_of` day. The Analytics page (`/analytics`)
 and the Customer segments page (`/analytics/segments`) read only these
 endpoints. See `docs/analytics.md` for the definitions.
 
 Since Day 19 administrators and managers can load customers and products from
-CSV files on the Data import page (`/data-import`): a file is validated first
+CSV files, and since Day 32 Excel `.xlsx` workbooks, on the Data import page (`/data-import`): a file is validated first
 and imported only when every row is valid, or with the invalid rows skipped.
 The Data quality page (`/data-quality`) runs the rule checks for ADMIN, MANAGER
 and ANALYST. Navigation links to both are shown only to those roles. See
@@ -243,7 +245,7 @@ Next.js server uses it to reach FastAPI.
 | `/inventory` | `GET /inventory`, `GET/POST /inventory/movements`, `PUT /inventory/{id}/reorder-level` | Stock per product with In stock / Low stock / Out of stock badges, a low-stock filter and search. Users with `product:update` record stock in, stock out and adjustments and set reorder levels; everyone can open a product's ledger, whose sales link to their orders. The order form shows units in stock for each product. |
 | `/employees`, `/departments`, `/targets` | employee, department and sales target CRUD | Employees are picked from active departments; departments and employees with history cannot be deleted (deactivate them). Targets are set per employee or department and month and show target, achieved value, order count and a progress bar, all from the API. The order form offers active employees as salesperson and order details show who is credited. Controls follow `employee:*` and `target:*`. |
 | `/analytics` | `GET /analytics/summary`, `/trend`, `/status`, `/top-products`, `/top-customers`, `/categories`, `/salespeople` | Period presets (7, 30, 90 days, 12 months) and custom UTC ranges; KPI cards with the change from the previous period; sales trend by day, week or month with a tooltip and a table view; breakdowns by status, product, customer, category and salesperson. |
-| `/analytics/segments` | `GET /analytics/rfm/segments`, `GET /analytics/rfm` | RFM segment summary and a paged list of scored customers, filterable by segment and reference day. |
+| `/analytics/segments` | `GET /analytics/rfm/segments`, `GET /analytics/rfm`, `GET /analytics/clusters`, `GET /analytics/clusters/customers` | RFM segment summary and a paged list of scored customers, filterable by segment and reference day. Below them, the k-means clusters for the same day: automatic or chosen k, and the customers of a chosen cluster. Results loaded for an earlier day or k are never shown. |
 | `/reports` | `GET /analytics/regions`, `/cohorts`, `/inventory-turnover`, `/top-products`, `/top-customers`, `/categories`, `/salespeople` | Choose a report and its period or options. Each shows a table and a note that defines its figures, and can be downloaded as CSV (built in the browser from the same data, with formula-like text neutralised) or printed. A table loaded for an earlier selection is never shown under a new title. |
 | `/insights` | `GET /insights/forecast`, `/churn`, `/churn/summary`, `/anomalies/days`, `/anomalies/orders` | Sales forecast with its 80% range, method and backtest; churn risk by level with a paged customer list; unusual sales days and orders. Each panel explains when there is not enough history. |
 | `/users` | `GET /users`, `GET /users/roles`, `PUT /users/{id}/roles`, `PUT /users/{id}/status` | ADMIN only. Search by name or email; filter by role (including *No role*) and status. Edit roles with checkboxes, and activate or deactivate with a confirmation. Your own row is marked and can't be deactivated. |

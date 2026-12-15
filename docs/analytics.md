@@ -42,6 +42,8 @@ token gets 401. Invalid parameters get 422.
 | `/analytics/regions` | period, `level=country\|state\|city` (default `country`) | Orders, customers, order value and share per region (Day 31) |
 | `/analytics/cohorts` | `months` 1–36 (default 12), `month_to` `YYYY-MM` (default this month) | One cohort per month with its new customers and, for each later month, active customers, retention % and order value; a size-weighted `average` per month offset (Day 31) |
 | `/analytics/inventory-turnover` | period (default the last **90** days), `sort=fastest\|slowest` | Per product: opening, closing and average stock, units sold, turnover, days of inventory and cost of units sold; overall `summary` (Day 31) |
+| `/analytics/clusters` | `as_of`, `k` 2–8 (default: chosen automatically) | k-means customer clusters: `k`, `k_selection`, `silhouette`, the score of each k tried (`candidates`), and per cluster its profile, customers, share, spend, share of spend and average recency, orders and spend (Day 32) |
+| `/analytics/clusters/customers` | `as_of`, `k`, `cluster`, `limit`, `offset` | Clustered customers, highest spend first, with the RFM fields plus `cluster`. The same `as_of` and `k` always give the same clusters (Day 32) |
 
 ## Sales by region
 
@@ -110,6 +112,51 @@ The segment comes from the R and F scores:
 Scores are relative: a customer's segment can change when other customers
 order, even if that customer does nothing.
 
+## Customer clusters (Day 32)
+
+RFM segments sort customers into fixed boxes. Clusters instead let the data
+show which groups exist. They use the same customers as RFM: everyone with a
+non-cancelled order on or before `as_of`.
+
+**Features.** Each customer is described by three features:
+- days since the last order;
+- log(1 + number of orders);
+- log(1 + total order value).
+
+The logarithms keep a few very large customers from dominating. Each feature
+is standardised to a z-score, so all three count equally. A feature that is
+the same for every customer carries no information and is set to 0.
+
+**Algorithm.** k-means (Lloyd's algorithm) in pure Python, with no randomness:
+- seeding starts at the customer nearest the overall mean, then repeatedly adds the customer farthest from the centres chosen so far;
+- it iterates until no assignment changes, or at most 100 times;
+- ties go to the lower number.
+
+The same data and `k` therefore always give the same clusters. This is why the
+summary and the member list can be requested separately.
+
+**Choosing k.** Without `k`, every k from 2 to 6 is tried, and the one with the
+best mean silhouette score is kept. The silhouette score compares each
+customer's average distance to its own cluster with its distance to the
+nearest other cluster:
+- close to 1: well separated;
+- about 0: overlapping;
+- below 0: probably in the wrong cluster.
+
+The page puts this into words. With more than 600 customers the score is
+computed on an evenly spread sample of 600. A `k` larger than the number of
+customers with distinct histories gets 422. With fewer than two such
+customers there are no clusters, and the response says why.
+
+**Numbering and profiles.** Clusters are numbered by total spend, largest
+first. Each has a profile that names only clear differences from the average
+customer, of more than 0.25 standard deviations, for example "Lapsed,
+infrequent, low-spending customers". A cluster near the average on every
+measure is "Typical customers".
+
+**Cost.** For 5,000 customers, clustering takes about 2 seconds on a laptop,
+including trying every k. Results are computed on request and never stored.
+
 ## Frontend
 
 - **Analytics** (`/analytics`): period presets (7, 30, 90 days, 12 months) or a
@@ -120,6 +167,10 @@ order, even if that customer does nothing.
   by month beyond, unless the user picks otherwise.
 - **Customer segments** (`/analytics/segments`): the segment summary and a
   paged list of scored customers, filterable by segment and reference day.
+  Below them, the **Clusters** panel (Day 32) shows:
+  - the k-means clusters for the same day, with the silhouette score in words;
+  - a choice of the number of clusters (automatic, or 2–8);
+  - the customers of a cluster, shown by clicking it.
 - **Reports** (`/reports`, every role, Day 31). Reports available:
   - sales by region (country, state or city);
   - customer cohorts, with retention shaded on a single blue scale and the percentage written in every cell;

@@ -1,12 +1,14 @@
-# Data Engineering: CSV Imports and Data Quality
+# Data Engineering: CSV and Excel Imports and Data Quality
 
-This guide covers loading customers and products from CSV files and checking the quality of the data in NexaSales. Both work through the web app, the API and the command line.
+This guide covers loading customers and products from CSV files or Excel workbooks, and checking the quality of the data in NexaSales. Both work through the web app and the API; CSV imports also run from the command line.
 
-## 1. CSV imports
+## 1. CSV and Excel imports
 
 ### How an import runs
 
-1. **Parse.** The file must be UTF-8 CSV with a header row. A byte-order mark is allowed. Column names ignore case and surrounding spaces. Blank lines are skipped. Values may be quoted, so commas inside quotes are kept.
+1. **Parse.** The file is either UTF-8 CSV or an Excel `.xlsx` workbook (Day 32), with a header row. Column names ignore case and surrounding spaces. Blank lines are skipped.
+   - **CSV:** a byte-order mark is allowed. Values may be quoted, so commas inside quotes are kept.
+   - **Excel:** only the first worksheet is read, and its rows go through exactly the same checks as a CSV. Row numbers in errors are the spreadsheet's own row numbers. Formula cells count as their last calculated value. Numbers are read as Excel shows them: to 15 significant digits, so 19.99 stays `19.99`. TRUE/FALSE cells read as `true`/`false`. Older `.xls` files are not supported; save them as `.xlsx` or CSV.
 2. **Normalize.** Every value is trimmed and empty cells count as "not given". Booleans accept `true/false`, `yes/no`, `y/n` and `1/0`.
 3. **Validate.** Each row is checked with the same rules as the API, plus:
    - categories and suppliers must already exist;
@@ -25,7 +27,13 @@ The whole file is refused, and no batch is recorded, when:
 - it is empty or has no data rows;
 - it has more than 5,000 rows;
 - columns are unknown, duplicated or missing;
-- it is not valid CSV or not UTF-8.
+- it is not valid CSV or not UTF-8;
+- it is not a readable `.xlsx` workbook, or the workbook is larger than 5 MB.
+
+Workbooks are read with Python's standard library only, with no extra dependency. Each workbook is treated as untrusted:
+- the archive and each part read from it are size-limited, which guards against zip bombs;
+- XML with a DOCTYPE or entity declarations is refused;
+- only the parts that hold cell values are opened. Macros, external links and embedded objects are never read.
 
 ### Customers file
 
@@ -56,7 +64,7 @@ The whole file is refused, and no batch is recorded, when:
 ### In the web app
 
 Open **Data import** (ADMIN and MANAGER):
-1. Choose the records type and a file. **Template** downloads the header row.
+1. Choose the records type and a CSV or `.xlsx` file. **Template** downloads the header row as CSV; Excel opens it, and you can save it as `.xlsx`.
 2. Click **Validate** to see the row counts and any problem, by line and column.
 3. Click **Import N rows**. If some rows failed, click **Import N valid rows, skip M** instead.
 
@@ -85,6 +93,8 @@ The exit code tells you the outcome:
 ```json
 {"file_name": "customers.csv", "content": "<the CSV text>", "dry_run": true, "skip_invalid": false}
 ```
+
+For a workbook, add `"file_type": "xlsx"` and send the file base64-encoded as `content`. The body is limited to 2,000,000 characters, which is about 1.5 MB of workbook. Content that is not valid base64 gets 422. `file_type` defaults to `csv`, so existing callers are unaffected. The command-line tool reads CSV only.
 
 See `docs/frontend-integration.md` for the history and template endpoints.
 
