@@ -3,6 +3,9 @@ import { queryString } from "./query";
 import type {
   AnalyticsQuery,
   CategorySales,
+  ClusterQuery,
+  ClusterReport,
+  ClusteredCustomerPage,
   CohortReport,
   RegionLevel,
   RegionReport,
@@ -38,6 +41,10 @@ export const analyticsApi = {
   /** One page of scored customers, highest spend first. */
   rfm: (query: RfmQuery, signal?: AbortSignal) => api.get<RfmCustomerPage>(`/analytics/rfm${queryString(query)}`, signal),
   segments: (query: { as_of?: string }, signal?: AbortSignal) => api.get<RfmSegments>(`/analytics/rfm/segments${queryString(query)}`, signal),
+  clusters: (query: ClusterQuery, signal?: AbortSignal) => api.get<ClusterReport>(`/analytics/clusters${queryString(query)}`, signal),
+  /** One page of clustered customers, highest spend first; the same as_of and k give the same clusters. */
+  clusterCustomers: (query: ClusterQuery & { cluster?: number; limit: number; offset: number }, signal?: AbortSignal) =>
+    api.get<ClusteredCustomerPage>(`/analytics/clusters/customers${queryString(query)}`, signal),
   regions: (query: AnalyticsQuery & { level?: RegionLevel }, signal?: AbortSignal) =>
     api.get<RegionReport>(`/analytics/regions${queryString(query)}`, signal),
   cohorts: (query: { months?: number; month_to?: string }, signal?: AbortSignal) =>

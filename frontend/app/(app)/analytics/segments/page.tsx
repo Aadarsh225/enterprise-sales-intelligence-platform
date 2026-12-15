@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, Info } from "lucide-react";
 
 import SessionGate from "@/components/auth/SessionGate";
+import ClustersPanel from "@/components/analytics/ClustersPanel";
 import { formatUtcDay, todayUtc } from "@/components/analytics/period";
 import ListToolbar from "@/components/ui/ListToolbar";
 import Pager from "@/components/ui/Pager";
@@ -215,6 +216,8 @@ function Segments() {
           </>
         )}
       </section>
+
+      <ClustersPanel asOf={asOf} />
     </div>
   );
 }

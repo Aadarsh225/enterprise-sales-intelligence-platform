@@ -730,6 +730,46 @@ export interface RfmQuery {
   offset: number;
 }
 
+/** K-means clusters of customers on recency, frequency and spend (Day 32). */
+export interface CustomerCluster {
+  cluster: number;
+  profile: string;
+  customers: number;
+  share_percent: number;
+  monetary: number;
+  monetary_share_percent: number;
+  average_recency_days: number;
+  average_frequency: number;
+  average_monetary: number;
+}
+
+export interface ClusterReport {
+  as_of: string;
+  customers: number;
+  /** null when there are too few distinct customers to cluster; see note. */
+  k: number | null;
+  k_selection: "auto" | "fixed";
+  silhouette: number | null;
+  candidates: { k: number; silhouette: number }[];
+  clusters: CustomerCluster[];
+  features: string[];
+  note?: string;
+}
+
+export type ClusteredCustomer = RfmCustomer & { cluster: number };
+
+export interface ClusteredCustomerPage {
+  items: ClusteredCustomer[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface ClusterQuery {
+  as_of?: string;
+  k?: number;
+}
+
 // --------------------------------------------------------------------------- //
 // Predictive insights (Day 21). Each model reports `available: false` with a
 // reason when the recorded history is too short.
