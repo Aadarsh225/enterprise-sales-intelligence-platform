@@ -503,6 +503,8 @@ EXPECTED_OPERATIONS = PUBLIC_OPERATIONS | {("get", f"{API}/auth/me"), ("post", f
     ("get", f"{API}/analytics/salespeople"),
     ("get", f"{API}/analytics/rfm"),
     ("get", f"{API}/analytics/rfm/segments"),
+    ("get", f"{API}/analytics/clusters"),
+    ("get", f"{API}/analytics/clusters/customers"),
     ("get", f"{API}/analytics/regions"),
     ("get", f"{API}/analytics/cohorts"),
     ("get", f"{API}/analytics/inventory-turnover"),

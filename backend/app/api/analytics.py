@@ -8,14 +8,14 @@ for the exact definitions.
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.api.listing import PageParams, page_list, page_params
 from app.core.permissions import require_role
 from app.db.session import get_db
 from app.schemas.common import APIResponse
-from app.services import analytics, cohorts, regions, rfm, turnover
+from app.services import analytics, clusters, cohorts, regions, rfm, turnover
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
@@ -174,3 +174,46 @@ def get_rfm_customers(
         customers = [c for c in customers if c["segment"] == segment]
     customers.sort(key=lambda c: (-c["monetary"], c["customer_code"]))
     return APIResponse(message="Customer RFM scores retrieved", data=page_list(rfm.customers_out(customers), paging))
+
+
+ClusterK = Query(
+    default=None,
+    ge=clusters.MIN_K,
+    le=clusters.MAX_K,
+    description=f"Number of clusters. Default: chosen by silhouette score ({clusters.MIN_K}-{clusters.MAX_AUTO_K})",
+)
+
+
+def _clusters(db: Session, as_of: date | None, k: int | None) -> tuple[dict, list[dict]]:
+    try:
+        return clusters.clusters_for(db, as_of or analytics.today_utc(), k)
+    except clusters.ClusteringError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@router.get("/clusters", response_model=APIResponse)
+def get_customer_clusters(
+    as_of: date | None = Query(default=None, description="Reference day (UTC). Default: today"),
+    k: int | None = ClusterK,
+    current_user: dict = Depends(readers),
+    db: Session = Depends(get_db),
+):
+    """K-means clusters of customers on recency, frequency and spend (added Day 32); see app/services/clusters.py."""
+    summary, _ = _clusters(db, as_of, k)
+    return APIResponse(message="Customer clusters generated", data=summary)
+
+
+@router.get("/clusters/customers", response_model=APIResponse)
+def get_cluster_customers(
+    as_of: date | None = Query(default=None, description="Reference day (UTC). Default: today"),
+    k: int | None = ClusterK,
+    cluster: int | None = Query(default=None, ge=1, description="Only customers in this cluster (numbered as in /analytics/clusters)"),
+    paging: PageParams = Depends(page_params),
+    current_user: dict = Depends(readers),
+    db: Session = Depends(get_db),
+):
+    """Customers with their cluster, highest spend first; the same as_of and k give the same clusters."""
+    _, customers = _clusters(db, as_of, k)
+    customers = [c for c in customers if "cluster" in c and (cluster is None or c["cluster"] == cluster)]
+    customers.sort(key=lambda c: (-c["monetary"], c["customer_code"]))
+    return APIResponse(message="Clustered customers retrieved", data=page_list(rfm.customers_out(customers), paging))
