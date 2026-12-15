@@ -160,19 +160,32 @@ def _features(customer: dict) -> tuple[float, float, float]:
     )
 
 
+PROFILE_BAND = 0.25  # standard deviations from the average that still count as typical
+
+
 def _profile(centre: tuple[float, ...]) -> str:
-    """Describe a cluster by its standardised centre (0 = average customer)."""
+    """Describe a cluster by its standardised centre (0 = the average customer).
+
+    Only clear differences are named; a cluster near the average on every
+    measure is "Typical customers".
+    """
     recency, frequency, monetary = centre
-    recent = "Recent" if recency <= 0 else "Lapsed"
-    if monetary > 0.5 and frequency > 0.5:
-        value = "frequent high spenders"
-    elif monetary > 0:
-        value = "high spenders"
-    elif frequency > 0:
-        value = "frequent low spenders"
-    else:
-        value = "occasional low spenders"
-    return f"{recent} {value}"
+    words = []
+    if recency < -PROFILE_BAND:
+        words.append("recent")
+    elif recency > PROFILE_BAND:
+        words.append("lapsed")
+    if frequency > PROFILE_BAND:
+        words.append("frequent")
+    elif frequency < -PROFILE_BAND:
+        words.append("infrequent")
+    if monetary > PROFILE_BAND:
+        words.append("high-spending")
+    elif monetary < -PROFILE_BAND:
+        words.append("low-spending")
+    if not words:
+        return "Typical customers"
+    return ", ".join(words).capitalize() + " customers"
 
 
 def cluster_customers(customers: list[dict], k: int | None = None) -> dict:

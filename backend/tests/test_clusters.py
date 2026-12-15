@@ -51,8 +51,8 @@ def test_auto_k_finds_the_two_groups_numbered_by_value():
     assert [c["k"] for c in result["candidates"]] == [2, 3, 4, 5, 6]
     assert result["silhouette"] == max(c["silhouette"] for c in result["candidates"])
     first, second = result["clusters"]
-    assert (first["cluster"], first["customers"], first["profile"]) == (1, 5, "Recent frequent high spenders")
-    assert (second["cluster"], second["customers"], second["profile"]) == (2, 6, "Lapsed occasional low spenders")
+    assert (first["cluster"], first["customers"], first["profile"]) == (1, 5, "Recent, frequent, high-spending customers")
+    assert (second["cluster"], second["customers"], second["profile"]) == (2, 6, "Lapsed, infrequent, low-spending customers")
     assert first["monetary"] == 46000.0
     assert (first["average_recency_days"], first["average_frequency"], first["average_monetary"]) == (5.0, 14.0, 9200.0)
     assert first["share_percent"] + second["share_percent"] == 100.0
@@ -63,6 +63,19 @@ def test_a_fixed_k_is_used_as_given():
     result = clusters.cluster_customers([dict(c) for c in GROUPS], k=3)
     assert (result["k"], result["k_selection"], len(result["clusters"])) == (3, "fixed", 3)
     assert sum(c["customers"] for c in result["clusters"]) == 11
+
+
+@pytest.mark.parametrize(
+    "centre, profile",
+    [
+        ((0.1, -0.2, 0.2), "Typical customers"),
+        ((-1.0, 0.0, 0.0), "Recent customers"),
+        ((0.9, 0.0, -0.6), "Lapsed, low-spending customers"),
+        ((0.0, 0.5, 0.0), "Frequent customers"),
+    ],
+)
+def test_profiles_name_only_clear_differences(centre, profile):
+    assert clusters._profile(centre) == profile
 
 
 def test_too_few_distinct_customers():
@@ -137,7 +150,7 @@ def test_clusters_endpoint(admin_headers, two_groups):
     data = get("clusters", admin_headers, as_of=AS_OF)
     assert (data["as_of"], data["customers"], data["k"], data["features"]) == (AS_OF, 9, 2, ["recency_days", "frequency", "monetary"])
     big, small = data["clusters"]
-    assert (big["customers"], big["monetary"], big["profile"]) == (4, 57000.0, "Recent frequent high spenders")
+    assert (big["customers"], big["monetary"], big["profile"]) == (4, 57000.0, "Recent, frequent, high-spending customers")
     assert (small["customers"], small["monetary"], small["average_frequency"]) == (5, 100.0, 1.0)
 
 
