@@ -1,9 +1,11 @@
-"""CSV imports: validate or load customers and products, and review past runs.
+"""CSV and Excel imports: validate or load customers and products, and review past runs.
 
-ADMIN and MANAGER can run imports and see the history. The file travels as
-text inside a JSON body (the frontend gateway only forwards JSON), so the
-size limit applies to the decoded text.
+ADMIN and MANAGER can run imports and see the history. The file travels
+inside a JSON body (the frontend gateway only forwards JSON): a CSV as its
+text, an .xlsx workbook base64-encoded. The size limit applies to that text.
 """
+import base64
+import binascii
 import uuid
 from typing import Literal
 
@@ -32,7 +34,12 @@ Resource = Literal[IMPORT_RESOURCES]
 
 class ImportRequest(BaseModel):
     file_name: str = Field(min_length=1, max_length=255)
-    content: str = Field(min_length=1, max_length=MAX_CONTENT_CHARS, description="The CSV file's text (UTF-8)")
+    content: str = Field(
+        min_length=1,
+        max_length=MAX_CONTENT_CHARS,
+        description="The CSV file's text (UTF-8), or the .xlsx workbook base64-encoded",
+    )
+    file_type: Literal["csv", "xlsx"] = Field(default="csv", description="csv, or xlsx for an Excel workbook (first worksheet)")
     dry_run: bool = Field(default=True, description="Validate only; write nothing")
     skip_invalid: bool = Field(default=False, description="Import the valid rows even if other rows have errors")
 
@@ -78,15 +85,22 @@ def create_import(
     db: Session = Depends(get_db),
 ):
     user_id = parse_user_id(current_user["sub"])
+    content: str | bytes = request.content
+    if request.file_type == "xlsx":
+        try:
+            content = base64.b64decode(request.content, validate=True)
+        except (binascii.Error, ValueError):
+            raise HTTPException(status_code=422, detail="An .xlsx file must be sent base64-encoded")
     try:
         batch = ingest.run_import(
             db,
             resource,
             request.file_name,
-            request.content,
+            content,
             dry_run=request.dry_run,
             skip_invalid=request.skip_invalid,
             user_id=user_id,
+            file_type=request.file_type,
         )
     except ingest.FileError as exc:
         raise HTTPException(status_code=422, detail=str(exc))

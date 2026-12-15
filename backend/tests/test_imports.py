@@ -1,4 +1,6 @@
-"""Tests for CSV imports (app/services/ingest.py and /imports)."""
+"""Tests for CSV and Excel imports (app/services/ingest.py and /imports)."""
+import base64
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -7,6 +9,7 @@ from app.core.config import settings
 from app.main import app
 from app.models import Customer, ImportBatch, InventoryTransaction, Product
 from app.models.audit import AuditLog
+from tests import xlsx_factory
 
 API = settings.API_V1_PREFIX
 client = TestClient(app)
@@ -189,6 +192,73 @@ def test_product_row_errors(admin_headers, db, make_product):
     assert {(3, "unit_price"), (3, "cost_price"), (3, "quantity_on_hand")} <= set(messages)
     assert messages[(5, "sku")] == "Duplicate of row 4 in this file"
     assert (data["valid_rows"], data["rejected_rows"]) == (1, 3)
+
+
+# --------------------------------------------------------------------------- #
+# Excel workbooks (Day 32)
+# --------------------------------------------------------------------------- #
+
+def run_xlsx(headers, resource, workbook: bytes, **options):
+    return client.post(
+        f"{API}/imports/{resource}",
+        json={"file_name": f"{resource}.xlsx", "file_type": "xlsx", "content": base64.b64encode(workbook).decode(), **options},
+        headers=headers,
+    )
+
+
+def test_xlsx_import_writes_the_same_records_as_csv(admin, db):
+    workbook = xlsx_factory.build(
+        [
+            ["Product_Code ", "name", "unit_price", "cost_price", "quantity_on_hand", "is_active"],
+            ["XL-1", "Monitor", 199.99, 120, 3, True],
+            [],
+            ["XL-2", "Mouse", 0.1 + 0.2, 0.15, None, False],
+        ]
+    )
+    data = ok(run_xlsx(admin.headers, "products", workbook, dry_run=False))
+    assert (data["status"], data["imported_rows"], data["file_name"]) == ("IMPORTED", 2, "products.xlsx"), data["errors"]
+
+    db.expire_all()
+    monitor = db.scalar(select(Product).where(Product.product_code == "XL-1"))
+    mouse = db.scalar(select(Product).where(Product.product_code == "XL-2"))
+    assert (str(monitor.unit_price), str(monitor.cost_price), monitor.inventory[0].quantity_on_hand) == ("199.99", "120.00", 3)
+    assert (str(mouse.unit_price), mouse.is_active) == ("0.30", False)
+
+
+def test_xlsx_row_errors_use_spreadsheet_row_numbers(admin_headers):
+    workbook = xlsx_factory.build(
+        [["customer_code", "customer_type"], ["XL-C1", "BUSINESS"], ["XL-C2", "SHOP"]], first_row=3
+    )
+    data = ok(run_xlsx(admin_headers, "customers", workbook))
+    assert data["total_rows"] == 2
+    assert [e["row"] for e in data["errors"]] == [5]
+
+
+@pytest.mark.parametrize(
+    "content, message",
+    [
+        (base64.b64encode(b"customer_code,customer_type\nX,BUSINESS\n").decode(), "This is not an Excel .xlsx workbook"),
+        ("not base64!", "An .xlsx file must be sent base64-encoded"),
+        (base64.b64encode(xlsx_factory.build([])).decode(), "The file is empty"),
+        (base64.b64encode(xlsx_factory.build([["customer_code", "customer_type"]])).decode(), "The file has a header but no data rows"),
+        (base64.b64encode(xlsx_factory.build([["customer_code"], ["X"]])).decode(), "Missing required column(s): customer_type"),
+    ],
+)
+def test_unusable_workbooks_return_422_and_record_nothing(admin_headers, db, content, message):
+    response = client.post(
+        f"{API}/imports/customers",
+        json={"file_name": "c.xlsx", "file_type": "xlsx", "content": content},
+        headers=admin_headers,
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"].startswith(message)
+    db.expire_all()
+    assert db.scalars(select(ImportBatch)).all() == []
+
+
+def test_unknown_file_type_is_refused(admin_headers):
+    response = run(admin_headers, "customers", CUSTOMERS, file_type="ods")
+    assert response.status_code == 422
 
 
 # --------------------------------------------------------------------------- #

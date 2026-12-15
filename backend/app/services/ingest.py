@@ -1,10 +1,12 @@
-"""CSV ingestion for customers and products (data engineering, Day 19).
+"""CSV and Excel ingestion for customers and products (data engineering, Day 19; Excel Day 32).
 
 Pipeline
 --------
-1. **Parse**: UTF-8 CSV (a byte-order mark is allowed) with a header row.
-   Column names ignore case and surrounding spaces; unknown or missing
-   required columns reject the whole file.
+1. **Parse**: UTF-8 CSV (a byte-order mark is allowed) or the first worksheet
+   of an Excel .xlsx workbook, with a header row. Column names ignore case and
+   surrounding spaces; unknown or missing required columns reject the whole
+   file. Rows are numbered as the user sees them: CSV line numbers or
+   spreadsheet row numbers.
 2. **Normalize**: trim every value, turn empty cells into "not given", and
    read yes/no style booleans.
 3. **Validate** each row with the same Pydantic schema the API uses, then
@@ -34,6 +36,7 @@ from app.models.inventory import DEFAULT_LOCATION_CODE, Inventory, InventoryTran
 from app.models.products import Category, Product, Supplier
 from app.schemas.customer import CustomerCreate
 from app.schemas.product import ProductCreate
+from app.services import xlsx
 
 MAX_ROWS = 5000
 MAX_STORED_ERRORS = 500
@@ -84,6 +87,9 @@ class Spec:
 # Parsing and normalizing
 # --------------------------------------------------------------------------- #
 
+FILE_TYPES = ("csv", "xlsx")
+
+
 def parse_csv(content: str, spec: Spec) -> list[tuple[int, dict]]:
     """Rows as (line number, {column: value or None}); raises FileError."""
     if content.startswith("﻿"):
@@ -91,10 +97,38 @@ def parse_csv(content: str, spec: Spec) -> list[tuple[int, dict]]:
     if not content.strip():
         raise FileError("The file is empty")
     reader = csv.reader(io.StringIO(content, newline=""))
+
+    def records():
+        try:
+            for cells in reader:
+                yield reader.line_num, cells
+        except csv.Error as exc:
+            line = f" (line {reader.line_num})" if reader.line_num else ""
+            raise FileError(f"The file is not valid CSV{line}: {exc}") from exc
+
+    return _table(records(), spec)
+
+
+def parse_xlsx(content: bytes, spec: Spec) -> list[tuple[int, dict]]:
+    """Rows of the first worksheet as (row number, {column: value or None}); raises FileError."""
     try:
-        header = next(reader)
-    except csv.Error as exc:
-        raise FileError(f"The file is not valid CSV: {exc}") from exc
+        records = xlsx.read_rows(content)
+    except xlsx.XlsxError as exc:
+        raise FileError(str(exc)) from exc
+    if not any(any(c.strip() for c in cells) for _, cells in records):
+        raise FileError("The file is empty")
+    return _table(iter(records), spec)
+
+
+def _table(records, spec: Spec) -> list[tuple[int, dict]]:
+    """Check the header and build row dictionaries from (line, cells) records."""
+    header = None
+    for _, cells in records:
+        if any(cell.strip() for cell in cells):
+            header = cells
+            break
+    if header is None:
+        raise FileError("The file is empty")
 
     names = [h.strip().lower() for h in header]
     unknown = [h for h in names if h and h not in spec.columns]
@@ -108,24 +142,20 @@ def parse_csv(content: str, spec: Spec) -> list[tuple[int, dict]]:
         raise FileError(f"Missing required column(s): {', '.join(missing)}")
 
     rows: list[tuple[int, dict]] = []
-    try:
-        for cells in reader:
-            line = reader.line_num
-            if not any(cell.strip() for cell in cells):
-                continue  # blank line
-            if len(rows) >= MAX_ROWS:
-                raise FileError(f"The file has more than {MAX_ROWS} rows; split it into smaller files")
-            values = {}
-            for index, name in enumerate(names):
-                if not name:
-                    continue
-                cell = cells[index].strip() if index < len(cells) else ""
-                values[name] = cell or None
-            if len(cells) > len(names) and any(c.strip() for c in cells[len(names):]):
-                values["__extra__"] = True
-            rows.append((line, values))
-    except csv.Error as exc:
-        raise FileError(f"The file is not valid CSV (line {reader.line_num}): {exc}") from exc
+    for line, cells in records:
+        if not any(cell.strip() for cell in cells):
+            continue  # blank line
+        if len(rows) >= MAX_ROWS:
+            raise FileError(f"The file has more than {MAX_ROWS} rows; split it into smaller files")
+        values = {}
+        for index, name in enumerate(names):
+            if not name:
+                continue
+            cell = cells[index].strip() if index < len(cells) else ""
+            values[name] = cell or None
+        if len(cells) > len(names) and any(c.strip() for c in cells[len(names):]):
+            values["__extra__"] = True
+        rows.append((line, values))
     if not rows:
         raise FileError("The file has a header but no data rows")
     return rows
@@ -298,18 +328,20 @@ def run_import(
     db: Session,
     resource: str,
     file_name: str,
-    content: str,
+    content: str | bytes,
     *,
     dry_run: bool,
     skip_invalid: bool,
     user_id: uuid.UUID | None,
+    file_type: str = "csv",
 ) -> ImportBatch:
-    """Validate (and unless dry_run, load) a CSV file. Records and commits an ImportBatch.
+    """Validate (and unless dry_run, load) a file. Records and commits an ImportBatch.
 
+    ``content`` is the CSV text, or the workbook's bytes when file_type is "xlsx".
     Raises FileError when the file itself is unusable; nothing is recorded then.
     """
     spec = SPECS[resource]
-    rows = parse_csv(content, spec)
+    rows = parse_xlsx(content, spec) if file_type == "xlsx" else parse_csv(content, spec)
     outcome = Outcome(total=len(rows))
     spec.validate(db, rows, outcome)
 
