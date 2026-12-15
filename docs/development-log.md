@@ -2679,3 +2679,56 @@ Cover the analytics the requirements list but the platform didn't have yet: sale
 ### Status
 
 Day 31 completed. Azure deployment (Day 26) is still postponed. Remaining audit item: Excel ingestion and customer clustering.
+
+## Day 32 – Excel Imports and Customer Clustering
+
+### Objective
+
+Close the last open audit items: Excel ingestion, and customer clustering in addition to the rule-based RFM segments.
+
+### Work Completed
+
+1. **Excel reader (`app/services/xlsx.py`).**
+   - Reads the first worksheet of an `.xlsx` workbook with Python's standard library only, so no new dependency.
+   - Handles shared, inline and rich-text strings, formula results, booleans and sparse cells.
+   - Numbers are trimmed to Excel's 15 significant digits, so 19.99 stays `19.99`.
+   - Treats uploads as untrusted. It refuses `.xls`, workbooks over 5 MB, zip bombs (each part and the total are size-limited), DOCTYPE/entity declarations, sheet paths outside the workbook and more than 200 columns.
+2. **Excel imports.**
+   - `POST /imports/{resource}` takes an optional `file_type` (`csv` by default, or `xlsx` with the workbook base64-encoded). Existing CSV callers are unchanged.
+   - The CSV and Excel parsers now share one header/row step, so both get the same checks. Excel errors cite spreadsheet row numbers.
+   - The Data import page accepts `.xlsx` and explains why `.xls` is refused.
+3. **Customer clustering (`GET /analytics/clusters`, `/analytics/clusters/customers`, every role).**
+   - Deterministic k-means in pure Python on standardised recency, log order count and log spend.
+   - k is the caller's choice (2–8) or picked automatically by silhouette score (2–6, on a sample of at most 600 customers).
+   - Clusters are numbered by spend, and each profile names only clear differences from the average customer ("Typical customers" otherwise).
+   - About 2 seconds for 5,000 customers, after reusing the sample's distances across every k.
+   - A **Clusters** panel on the Customer segments page shows:
+     - the clusters, with the silhouette score in words;
+     - a choice of k;
+     - each cluster's customers.
+   - Results loaded for an earlier day or k are never shown.
+   - Fixed during testing: the first profiles called the cluster holding 99% of the E2E customers "low spenders" because its averages were a hair below the mean.
+4. **E2E.**
+   - New `e2e/check_excel_clusters.mjs` builds real workbooks with a small zip writer. `run_all.ps1` now runs 23 suites.
+   - Two intermittent failures in the session suite turned out to be test races:
+     - Two access tokens issued in the same second are identical.
+     - A request from the still-open page refreshed the session and overwrote the revoked refresh cookie the test had just set.
+   - Both are fixed in the test. The app behaved correctly in both cases.
+5. **Docs.** `data-engineering.md`, `analytics.md`, `frontend-integration.md` and `README.md`.
+
+### Test Results
+
+- Backend: full suite 1247 passed, 1 skipped (run alone). 50 new tests:
+  - `tests/test_xlsx.py`: values, layout and hostile files;
+  - `tests/test_imports.py`: Excel imports through the API;
+  - `tests/test_clusters.py`: k-means, silhouette, profiles, endpoints, roles and validation.
+- E2E: all 23 suites passed (968 checks). The new suite passed 34/34, and the session suite passed six runs in a row after the fix.
+- Frontend type check, lint and production build are clean.
+
+### Database Notes
+
+- No schema changes. Clusters are computed on request from existing orders and never stored. `nexasales_db` was not touched.
+
+### Status
+
+Day 32 completed. Every audit item is now done except the Azure deployment (Day 26), which is still postponed until a cloud subscription is available.
